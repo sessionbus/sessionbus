@@ -283,3 +283,32 @@ func TestModelCatalogRejectsInvalidUTF8WithoutChangingValidIDs(t *testing.T) {
 		t.Fatalf("valid replacement-character ID was rejected: %v", err)
 	}
 }
+
+func TestModelSelectorsRejectUnpairedSurrogateEscapes(t *testing.T) {
+	for _, tc := range []struct {
+		selector string
+		valid    bool
+	}{
+		{`"p/\ud800"`, false},
+		{`"p/\udfff"`, false},
+		{`"p/\ud800\ud800"`, false},
+		{`"p/\ud800\ufffd"`, false},
+		{`"p/\ud83d\ude00"`, true},
+		{`"p/�"`, true},
+		{`"p/\ufffd"`, true},
+		{`"p/\\ud800"`, true},
+	} {
+		hello := []byte(`{"protocol":1,"product":"fixture","launch_token":"sbt1:av1:fp1:ut1:lm1:query:id","supported_open_fields":[],"extra_arguments":[],"model_catalog":{"state":"available","models":[` + tc.selector + `]}}`)
+		if _, err := DecodeParams("session.hello", hello); (err == nil) != tc.valid {
+			t.Errorf("hello selector %s, expected valid=%v: %v", tc.selector, tc.valid, err)
+		}
+		reply := []byte(`{"product":"fixture","host":"alpha","state":"available","models":[` + tc.selector + `]}`)
+		if _, err := DecodeResult(ModelDiscoveryMethod, reply); (err == nil) != tc.valid {
+			t.Errorf("reply selector %s, expected valid=%v: %v", tc.selector, tc.valid, err)
+		}
+	}
+	hello := []byte(`{"protocol":1,"product":"fixture","session_id":"root","groups":[],"info":{"value":"\ud800"}}`)
+	if _, err := DecodeParams("session.hello", hello); err != nil {
+		t.Fatalf("raw selector validation affected unrelated metadata: %v", err)
+	}
+}

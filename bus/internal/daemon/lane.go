@@ -29,11 +29,7 @@ func (s *session) startLane(start *launch, helloFrame protocol.Frame, hello *pro
 		s.wire.Finish(body, supersedeWriteBound)
 		result := answer{value: &hello.HelloDescription}
 		if start.purpose == queryModels {
-			catalog := protocol.ModelCatalog{State: "unsupported", Models: []string{}}
-			if hello.ModelCatalog != nil {
-				catalog = *hello.ModelCatalog
-			}
-			result.value = protocol.LaneModelsResult{Product: start.product, Host: s.daemon.host, ModelCatalog: catalog}
+			result.value = laneModelsResult(start.product, s.daemon.host, hello.ModelCatalog)
 		} else if unsupportedField != "" {
 			result = answer{code: protocol.UnsupportedOpen}
 		}
@@ -55,6 +51,19 @@ func (s *session) startLane(start *launch, helloFrame protocol.Frame, hello *pro
 	}
 	s.result(helloFrame, result)
 	s.beginOpen()
+}
+
+func laneModelsResult(product, host string, catalog *protocol.ModelCatalog) protocol.LaneModelsResult {
+	result := protocol.LaneModelsResult{Product: product, Host: host,
+		ModelCatalog: protocol.ModelCatalog{State: "unsupported", Models: []string{}}}
+	if catalog != nil {
+		result.ModelCatalog = *catalog
+	}
+	// Reserve the full reply frame, including the widest possible ID on any hop.
+	if _, err := protocol.ResultBytes(protocol.MaxRequestID, protocol.ModelDiscoveryMethod, result); err != nil {
+		result.ModelCatalog = protocol.ModelCatalog{State: "unavailable", Models: []string{}}
+	}
+	return result
 }
 
 func (s *session) beginOpen() {

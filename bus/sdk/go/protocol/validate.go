@@ -260,6 +260,12 @@ func validateDefinition(name string, raw []byte) error {
 	if issue := schemaIssue(node(definition), value, "", ""); issue != "" {
 		return fmt.Errorf("%s: %s", name, issue)
 	}
+	switch name {
+	case "LaneModelIDs", "ModelCatalog", "LaneModelsResult", "SessionHelloRequest":
+		if !modelSelectorEscapesValid(name, raw) {
+			return fmt.Errorf("%s: model selectors must contain valid Unicode", name)
+		}
+	}
 	return nil
 }
 

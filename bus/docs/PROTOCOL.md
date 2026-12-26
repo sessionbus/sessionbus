@@ -389,7 +389,8 @@ authoritative daemon replies with its canonical `host`, the requested
 - `available` means the worker returned its native catalog. The array may be
   empty. Pass a returned string unchanged as `lane.spawn.open.model`.
 - `unsupported` means the installed worker or native build has no catalog
-  source. `unavailable` means the source failed or returned invalid data.
+  source. `unavailable` means the source failed, returned invalid data, or
+  the catalog does not fit the worker hello or result frame.
   Both states carry an empty array.
 - Unknown hosts and products, policy refusals, launch failures and transaction
   timeouts use their normal RPC errors.

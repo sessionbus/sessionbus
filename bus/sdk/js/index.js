@@ -9,7 +9,7 @@ const { ACTIONS, Caller } = require("./caller.js");
 const { Connection, ProtocolError } = require("./connection.js");
 const { schema, validate, encode } = require("./schema.js");
 const { Transfers, ErrTransferCommitUnknown } = require("./transfers.js");
-const { TOKEN_PREFIX, CAPABILITY, UNKNOWN_INFO_KEY, UNKNOWN_TOKEN_PREFIX } = require("./transfer-protocol.js");
+const { TOKEN_PREFIX, CAPABILITY, UNKNOWN_INFO_KEY, UNKNOWN_TOKEN_PREFIX, transferFrameFits } = require("./transfer-protocol.js");
 
 const ENV = ["SESSIONBUS_LAUNCH_TOKEN", "SESSIONBUS_LOCAL_KEY", "SESSIONBUS_SOCKET"];
 const never = new Promise(() => {});
@@ -82,7 +82,12 @@ class Worker {
       this.connection = new Connection(stream, true, (request) => this._handle(request));
       this.connection.signal.addEventListener("abort", () => this.controller.abort(this.connection.signal.reason), { once: true });
       const supportsTransfer = this.transfers && token.startsWith(TOKEN_PREFIX);
-      await this.connection.call("session.hello", { protocol: 1, launch_token: token, ...hello, ...catalog, ...(modelDiscovery ? { supports_model_discovery: true } : {}), ...(supportsTransfer ? { supports_transfer: true } : {}), ...(token.startsWith("sbt1:av1:") ? { supports_availability: true } : {}), ...(token.startsWith("sbt1:av1:fp1:") ? { supports_policy: true } : {}), ...(supportsTransfer && token.startsWith(UNKNOWN_TOKEN_PREFIX) ? { supports_unknown_transfer: true } : {}) }, this.controller.signal, result => {
+      const request = { protocol: 1, launch_token: token, ...hello, ...catalog, ...(modelDiscovery ? { supports_model_discovery: true } : {}), ...(supportsTransfer ? { supports_transfer: true } : {}), ...(token.startsWith("sbt1:av1:") ? { supports_availability: true } : {}), ...(token.startsWith("sbt1:av1:fp1:") ? { supports_policy: true } : {}), ...(supportsTransfer && token.startsWith(UNKNOWN_TOKEN_PREFIX) ? { supports_unknown_transfer: true } : {}) };
+      if (catalog.model_catalog?.state === "available") {
+        const bound = Buffer.byteLength(JSON.stringify({ jsonrpc: "2.0", method: "session.hello", id: Number.MAX_SAFE_INTEGER, params: request }) + "\n");
+        if (!transferFrameFits("session.hello", bound)) request.model_catalog = { state: "unavailable", models: [] };
+      }
+      await this.connection.call("session.hello", request, this.controller.signal, result => {
         this.modelsEnabled = result.capabilities?.includes(MODEL_DISCOVERY_CAPABILITY) === true;
         this.transfers?.attach(this.connection, this.controller.signal, supportsTransfer && result.capabilities?.includes(CAPABILITY) === true);
       }); cause = await this.connection.done; throw cause;

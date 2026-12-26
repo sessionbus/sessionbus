@@ -471,7 +471,7 @@ test("worker joins in-flight Open and exactly one successful Close after EOF", a
 
 test("model discovery is an opt-in rowless worker hello", async (t) => {
   const prefix = "sbt1:av1:fp1:ut1:lm1:";
-  for (const [description, token, callback, catalog] of [
+  for (const [description, token, callback, catalog, version] of [
     ["ordinary worker", prefix + "token", () => assert.fail("ordinary hello discovered models"), undefined],
     ["legacy daemon", "legacy-token", () => assert.fail("legacy hello discovered models"), undefined],
     ["available", prefix + "query:token", () => ["provider/canonical"], { state: "available", models: ["provider/canonical"] }],
@@ -479,6 +479,9 @@ test("model discovery is an opt-in rowless worker hello", async (t) => {
     ["unsupported", prefix + "query:token", () => undefined, undefined],
     ["bad catalog", prefix + "query:token", () => ["provider/canonical", "provider/canonical"], { state: "unavailable", models: [] }],
     ["native failure", prefix + "query:token", () => { throw new Error("private diagnostic"); }, { state: "unavailable", models: [] }],
+    ["catalog exceeds the hello frame", prefix + "query:token",
+      () => ["a".repeat(192), "b".repeat(192), "c".repeat(192)],
+      { state: "unavailable", models: [] }, "v".repeat((1 << 20) - 512)],
   ]) {
     await t.test(description, async () => {
       const [workerSocket, daemonSocket] = pair();
@@ -487,13 +490,13 @@ test("model discovery is an opt-in rowless worker hello", async (t) => {
         received.resolve(request);
       });
       const worker = new Worker({
-        hello: () => ({ product: "fixture-worker", supported_open_fields: [], extra_arguments: [] }),
+        hello: () => ({ product: "fixture-worker", supported_open_fields: [], extra_arguments: [], version }),
         models: callback,
         open: () => assert.fail("model query opened a session"),
       }, { SESSIONBUS_SOCKET: "/fixture/socket", SESSIONBUS_LAUNCH_TOKEN: token }, { connect: () => workerSocket });
       const serving = worker.serve().catch(error => error);
       try {
-        const hello = await received.promise;
+        const hello = await Promise.race([received.promise, serving.then(error => { throw error; })]);
         assert.equal(hello.method, "session.hello");
         assert.deepEqual(hello.params.model_catalog, catalog);
         assert.equal(hello.params.supports_model_discovery, token.startsWith(prefix) ? true : undefined);

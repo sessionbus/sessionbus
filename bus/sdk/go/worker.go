@@ -192,6 +192,11 @@ func (w *Worker) Serve(ctx context.Context) error {
 	request.SupportsUnknownTransfer = request.SupportsTransfer && strings.HasPrefix(token, protocol.UnknownTransferTokenPrefix)
 	request.SupportsModelDiscovery = strings.HasPrefix(token, protocol.ModelDiscoveryTokenPrefix)
 	request.ModelCatalog = catalog
+	if catalog != nil && catalog.State == "available" {
+		if _, frameErr := protocol.RequestBytes(protocol.MaxRequestID, "session.hello", request); frameErr != nil {
+			request.ModelCatalog = &protocol.ModelCatalog{State: "unavailable", Models: []string{}}
+		}
+	}
 	var helloResult protocol.HelloResult
 	if err = w.conn.CallObserved(ctx, "session.hello", request, &helloResult, func() error {
 		w.modelsEnabled.Store(slices.Contains(helloResult.Capabilities, protocol.ModelDiscoveryCapability))

@@ -5,6 +5,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/antst/sessionbus/bus/internal/federation"
 	"github.com/antst/sessionbus/bus/sdk/go/protocol"
 	"github.com/antst/sessionbus/bus/sdk/go/testsocket"
 )
@@ -23,7 +25,13 @@ type modelFixture struct{ fixtureProduct }
 func (p *modelFixture) Models(ctx context.Context) ([]string, error) {
 	switch {
 	case strings.HasSuffix(p.product, "-held"):
-		if err := os.WriteFile(os.Getenv("MODEL_QUERY_READY"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+		ready := os.Getenv("MODEL_QUERY_READY")
+		pending := ready + ".pending"
+		defer os.Remove(pending)
+		if err := os.WriteFile(pending, []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			return nil, err
+		}
+		if err := os.Rename(pending, ready); err != nil {
 			return nil, err
 		}
 		<-ctx.Done()
@@ -34,8 +42,42 @@ func (p *modelFixture) Models(ctx context.Context) ([]string, error) {
 		return []string{"p/partial"}, errors.New("private model provider diagnostic")
 	case strings.HasSuffix(p.product, "-malformed"):
 		return []string{"p/model", "p/model"}, nil
+	case strings.HasSuffix(p.product, "-over-limit"):
+		return largeModelCatalog(), nil
 	default:
 		return []string{"p/model", "another/beta:latest"}, nil
+	}
+}
+
+func largeModelCatalog() []string {
+	selectors := make([]string, 1024)
+	for i := range selectors {
+		selectors[i] = fmt.Sprintf("%04d-%s", i, strings.Repeat("&", 187))
+	}
+	return selectors
+}
+
+func TestLaneModelsReplyFitsFrame(t *testing.T) {
+	selectors := largeModelCatalog()
+	catalog := protocol.ModelCatalog{State: "available", Models: selectors}
+	if err := protocol.ValidateModelCatalog(catalog); err != nil {
+		t.Fatal(err)
+	}
+	result := laneModelsResult("fixture", "example", &catalog)
+	if result.State != "unavailable" || result.Models == nil || len(result.Models) != 0 ||
+		result.Product != "fixture" || result.Host != "example" {
+		t.Fatalf("oversized catalog result state %s with %d models", result.State, len(result.Models))
+	}
+	if _, err := protocol.ResultBytes(protocol.MaxRequestID, protocol.ModelDiscoveryMethod, result); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := federation.ResponseBytes(protocol.MaxRequestID, rpcReply(protocol.ModelDiscoveryMethod, answer{value: result})); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Models = selectors[:800]
+	result = laneModelsResult("fixture", "example", &catalog)
+	if result.State != "available" || !slices.Equal(result.Models, catalog.Models) {
+		t.Fatalf("in-bound catalog result state %s with %d models", result.State, len(result.Models))
 	}
 }
 
@@ -44,7 +86,7 @@ func TestModelDiscoveryIsRowlessAndLeavesCallerUsable(t *testing.T) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	openLog := filepath.Join(dir, "stored-open")
 	t.Setenv("OPEN_LOG", openLog)
-	for _, product := range []string{"model-worker", "model-worker-empty", "model-worker-failed", "model-worker-malformed", "fixture-worker", "exit-worker"} {
+	for _, product := range []string{"model-worker", "model-worker-empty", "model-worker-failed", "model-worker-malformed", "model-worker-over-limit", "fixture-worker", "exit-worker"} {
 		installFixture(t, dir, product)
 	}
 	d, err := Start(Config{SocketPath: filepath.Join(dir, "bus.sock"), TablePath: filepath.Join(dir, "sessions.json")})
@@ -60,6 +102,7 @@ func TestModelDiscoveryIsRowlessAndLeavesCallerUsable(t *testing.T) {
 		{"model-worker-empty", "available", nil},
 		{"model-worker-failed", "unavailable", nil},
 		{"model-worker-malformed", "unavailable", nil},
+		{"model-worker-over-limit", "unavailable", nil},
 		{"fixture-worker", "unsupported", nil},
 	} {
 		var got protocol.LaneModelsResult
