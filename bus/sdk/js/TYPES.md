@@ -170,3 +170,21 @@ Transfer RPC refusals use `unsupported_transfer` (-32018) or `transfer_failed`
 publication outcome and never authorizes replay. Use the matching fixed daemon,
 kit, peer-common and codex-peer release set; earlier unreleased transfer builds
 do not decode these pairs. Existing error code/data rules remain unchanged.
+
+
+## Lane model discovery
+
+```js
+const catalog = await peer.caller.models({ product: "codex-peer", host: "workstation" });
+if (catalog.state === "available") {
+  console.log(catalog.models);
+}
+```
+
+The same operation is available as `caller.action("models", request)`.
+Workers may supply an optional `models(signal)` callback returning native
+model IDs in selectable order. An empty array is an available empty catalog,
+`undefined` means unsupported, and throwing reports unavailable. The SDK calls
+it only for a catalog probe, with no lane open. Use the abort signal for native
+I/O and cleanup.
+[Protocol reference](../../docs/PROTOCOL.md#lanemodels)

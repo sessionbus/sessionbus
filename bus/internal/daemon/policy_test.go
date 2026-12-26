@@ -369,7 +369,7 @@ func TestPolicyOwnerLossBeforePublicationCannotCreateOwnedOrphan(t *testing.T) {
 			d := &Daemon{}
 			d.directory = newDirectory(d, nil)
 			life := &ownership{id: "parent@local", token: "life"}
-			start := newLaunch("fixture", false, true)
+			start := newLaunch("fixture", openLane, true)
 			start.parent = life
 			defer start.timer.Stop()
 			item, code := d.directory.reserveFresh(row{Name: "parent/leaf@local", Policy: &protocol.LanePolicy{Persistent: persistent}}, start)

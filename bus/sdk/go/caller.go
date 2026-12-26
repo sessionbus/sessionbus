@@ -56,6 +56,11 @@ func (c *Caller) Send(ctx context.Context, request MessageSendRequest) (MessageS
 func (c *Caller) Describe(ctx context.Context, request LaneDescribeRequest) (LaneDescribeResult, error) {
 	return callAs[LaneDescribeResult](ctx, c.call, "lane.describe", request)
 }
+
+// Models lists selectors for the target host's default native lane configuration.
+func (c *Caller) Models(ctx context.Context, request LaneModelsRequest) (LaneModelsResult, error) {
+	return callAs[LaneModelsResult](ctx, c.call, protocol.ModelDiscoveryMethod, request)
+}
 func (c *Caller) Spawn(ctx context.Context, request LaneSpawnRequest) (LaneSpawnResult, error) {
 	return callAs[LaneSpawnResult](ctx, c.call, "lane.spawn", request)
 }

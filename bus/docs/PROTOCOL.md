@@ -375,6 +375,46 @@ sending `session.open`. The hello is emitted only after app-ready. Exit before
 hello fails with the exit code and bounded trailing stderr; there is no
 readiness object or readiness phase.
 
+#### `lane.models`
+
+A session sends `lane.models` with `product` and optional `host`, using the
+same host selection and federated lane policy as `lane.describe`. The
+authoritative daemon replies with its canonical `host`, the requested
+`product`, a `state`, and an array of native selectors `models`.
+
+```json
+{"product":"example-peer","host":"workstation","state":"available","models":["provider/model"]}
+```
+
+- `available` means the worker returned its native catalog. The array may be
+  empty. Pass a returned string unchanged as `lane.spawn.open.model`.
+- `unsupported` means the installed worker or native build has no catalog
+  source. `unavailable` means the source failed or returned invalid data.
+  Both states carry an empty array.
+- Unknown hosts and products, policy refusals, launch failures and transaction
+  timeouts use their normal RPC errors.
+
+The list reflects the service account's default lane configuration and
+working directory at query time. It does not preflight a later request's
+workspace, provider override, login, quota, or model availability. Only the
+native IDs are returned. The maximum is 1024 unique selectors, each up to 192
+characters. Over-limit or malformed catalogs fail without a partial result.
+
+The daemon launches the product using the existing rowless worker transaction.
+The one-use token with prefix `sbt1:av1:fp1:ut1:lm1:query:` requests a catalog in
+`session.hello.model_catalog` with `state` and `models`. A worker that cannot
+supply it may omit that field. There is no `session.open`, lane registration,
+native prompt, or completion record. The probe ends at worker hello or at the
+existing launch bound. Abandoning the call stops waiting for the reply, and
+the daemon still cleans up the admitted probe.
+
+The Go and JavaScript SDKs negotiate `lane-models/1` on local hello before
+sending the call. Peers opt in through `info.sessionbus_lane_models` and
+workers through `supports_model_discovery` on an `lm1:` token. Only a
+`query:` token requests catalog work. An older product worker can still say
+hello to a current daemon. Upgrade the hub and participating daemons before
+using this new method across hosts.
+
 #### `lane.spawn`
 
 A session sends `lane.spawn` either with a caller-chosen name leaf, product, open
@@ -738,7 +778,7 @@ adapters own no archival timer.
 - A worker binary absent from PATH fails as `unknown_product`. A binary that
   starts but exits before hello fails describe or spawn with bounded trailing
   stderr and its exit code when one exists. Neither fabricates readiness.
-- Optional `host` on `lane.describe` or new `lane.spawn`, and canonical
+- Optional `host` on `lane.describe`, `lane.models` or new `lane.spawn`, and canonical
   `id@host` identities on later operations, select the same one-hop daemon
   forwarder. An unconnected explicit or canonical host returns `unknown_host`; federation
   never creates a second request shape or retry path.
@@ -834,14 +874,14 @@ protocol rejection retain their existing connection cleanup.
 | `-32003` | `busy` | Run admission when the target already has an outstanding run or 256 retained records; out-of-order ack; a cursor read after close admission; a worker loop dequeuing a 257th unanswered call; a full 256-event connection inbox; a full 256-grant source/destination policy pair; transfer or hub reply-capacity refusal; or a new run, interrupt, close, resume, or forget for a claimed lane row. A delivery rejected by either bound has reason `busy`; delivery to a claimed but attached lane is still admitted. |
 | `-32004` | `not_running` | `turn.interrupt` when the target has no outstanding run; or an ordinary worker delivery refused before any native admission at a finished turn boundary, for daemon hold/reseed. |
 | `-32005` | `already_connected` | Resume `lane.spawn` when the durable row already has its worker connection. |
-| `-32007` | `unknown_product` | `lane.describe` or new `lane.spawn` when the product token is invalid or its binary is absent from the target host's service PATH. |
+| `-32007` | `unknown_product` | `lane.describe`, `lane.models` or new `lane.spawn` when the product token is invalid or its binary is absent from the target host's service PATH. |
 | `-32008` | `unsupported_open_field` | New or resumed `lane.spawn` when the supplied or stored `open` object contains a field absent from the new worker's hello declaration, or the worker lacks mandatory `supports_message_run:true`. |
-| `-32009` | `spawn_failed` | `lane.describe` or `lane.spawn` when exec, hello, open, or native creation fails before commit. |
-| `-32010` | `timeout` | `lane.describe` or `lane.spawn` when its one spawn/open transaction bound expires. |
+| `-32009` | `spawn_failed` | `lane.describe`, `lane.models` or `lane.spawn` when exec, hello, open, or native creation fails before commit. |
+| `-32010` | `timeout` | `lane.describe`, `lane.models` or `lane.spawn` when its one spawn/open transaction bound expires. |
 | `-32011` | `not_committed` | Any worker-originated client-to-daemon session method received after hello but before product-session-ID commit. |
 | `-32012` | `superseded` | Any request from a peer connection displaced by exact directory replacement. |
 | `-32013` | `name_taken` | Historical name-reservation error retained in the published vocabulary; the current daemon does not emit it. |
-| `-32014` | `unknown_host` | `lane.describe` or new `lane.spawn` naming an unfederated `host`, or any canonical identity input whose host part is neither local nor connected. |
+| `-32014` | `unknown_host` | `lane.describe`, `lane.models` or new `lane.spawn` naming an unfederated `host`, or any canonical identity input whose host part is neither local nor connected. |
 | `-32015` | `forward_lost` | A targeted one-hop call whose transport ends, destination is marked not responding, or forwarding capacity refuses it. An explicit `session.list.session_id` lookup uses this error too. Broad/host-only lists keep partial projection and message sends keep per-leg receipts. The request may or may not have been applied and is never retried. |
 | `-32016` | `unsupported_trace` | `trace.configure` or `lane.spawn.trace` when an involved federated host or hub cannot carry or enforce tracing. Upgrade every involved daemon and hub before retrying. |
 | `-32017` | `federation_policy_denied` | Hub group or lane policy refused admission; only for policy-capable kits and hops. Older recipients get `unknown_session`. |

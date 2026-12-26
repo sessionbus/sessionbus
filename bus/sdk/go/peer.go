@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"reflect"
+	"slices"
 	"sync"
 	"time"
 
@@ -37,6 +38,7 @@ type Peer struct {
 	identityCtx   context.Context
 	identityStop  context.CancelFunc
 	ready, closed chan struct{}
+	modelsEnabled bool
 	terminal      error
 }
 
@@ -183,9 +185,14 @@ func (p *Peer) Call(ctx context.Context, method string, params any) (json.RawMes
 }
 
 func (p *Peer) call(ctx context.Context, method string, params, result any) error {
-	wire := p.connection()
+	p.mu.Lock()
+	wire, modelsEnabled := p.wire, p.modelsEnabled
+	p.mu.Unlock()
 	if wire == nil {
 		return errNotConnected
+	}
+	if method == protocol.ModelDiscoveryMethod && !modelsEnabled {
+		return ErrModelDiscoveryUnsupported
 	}
 	return wire.Call(ctx, method, params, result)
 }
@@ -281,6 +288,7 @@ func (p *Peer) helloObserved(ctx context.Context, wire *rpc.Conn, identity PeerI
 		}
 		hello.Info[protocol.AvailabilityInfoKey] = 1
 		hello.Info[protocol.PolicyInfoKey] = 1
+		hello.Info[protocol.ModelDiscoveryInfoKey] = 1
 		var helloResult protocol.HelloResult
 		err := wire.CallObserved(ctx, "session.hello", hello, &helloResult, func() error {
 			p.mu.Lock()
@@ -293,6 +301,7 @@ func (p *Peer) helloObserved(ctx context.Context, wire *rpc.Conn, identity PeerI
 					p.identityCtx, p.identityStop = context.WithCancel(wire.Context())
 				}
 				p.admitted, p.wire, installed = identity, wire, true
+				p.modelsEnabled = slices.Contains(helloResult.Capabilities, protocol.ModelDiscoveryCapability)
 				if p.Transfers != nil {
 					enabled := false
 					for _, capability := range helloResult.Capabilities {

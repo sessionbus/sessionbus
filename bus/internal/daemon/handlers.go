@@ -69,7 +69,9 @@ func (s *session) dispatchRequest(frame protocol.Frame, params any) {
 	case "message.send":
 		s.send(frame, params.(*protocol.MessageSendRequest))
 	case "lane.describe":
-		s.describe(frame, params.(*protocol.LaneDescribeRequest))
+		s.discoverLane(frame, params.(*protocol.LaneDescribeRequest), describeLane)
+	case protocol.ModelDiscoveryMethod:
+		s.discoverLane(frame, params.(*protocol.LaneDescribeRequest), queryModels)
 	case "trace.configure":
 		s.configureTrace(frame, params.(*protocol.TraceConfigureRequest))
 	case "lane.spawn":
@@ -125,6 +127,9 @@ func (s *session) peerHello(frame protocol.Frame, hello *protocol.PeerHello) {
 	}
 	if s.supportsPolicy {
 		result.Capabilities = append(result.Capabilities, protocol.PolicyCapability)
+	}
+	if capabilityOptIn(hello.Info, protocol.ModelDiscoveryInfoKey) {
+		result.Capabilities = append(result.Capabilities, protocol.ModelDiscoveryCapability)
 	}
 	s.result(frame, result)
 }
@@ -215,7 +220,7 @@ func (s *session) route(frame protocol.Frame, label string, params any) {
 	s.await(frame.ID, 0, reply, s.identity.done)
 }
 
-func (s *session) describe(frame protocol.Frame, input *protocol.LaneDescribeRequest) {
+func (s *session) discoverLane(frame protocol.Frame, input *protocol.LaneDescribeRequest, purpose launchPurpose) {
 	if input.Host != "" && input.Host != s.daemon.host {
 		if input.Host != "local" && validHost(input.Host) {
 			s.forward(frame, "describe@"+input.Host)
@@ -228,7 +233,7 @@ func (s *session) describe(frame protocol.Frame, input *protocol.LaneDescribeReq
 		s.error(frame, protocol.UnknownProduct, nil)
 		return
 	}
-	start := newLaunch(input.Product, true, false)
+	start := newLaunch(input.Product, purpose, false)
 	start.entry = &entry{row: row{Product: input.Product}, claimed: true, done: make(chan struct{})}
 	if code := s.daemon.directory.reserveDescribe(start); code != 0 {
 		start.timer.Stop()
@@ -267,7 +272,7 @@ func (s *session) spawn(frame protocol.Frame, input *protocol.LaneSpawnRequest) 
 		resumeID = id
 	}
 	if resumeID != "" {
-		start := newLaunch("", false, false)
+		start := newLaunch("", openLane, false)
 		start.parent, start.input = parent, input
 		_, code := s.daemon.directory.reserveResume(resumeID, caller.Groups, start)
 		if code != 0 {
@@ -297,7 +302,7 @@ func (s *session) spawn(frame protocol.Frame, input *protocol.LaneSpawnRequest) 
 		return
 	}
 	value := row{Policy: policy, Product: input.Product, Name: qualify(composedName, s.daemon.host), Groups: groups, Open: *input.Open}
-	start := newLaunch(input.Product, false, true)
+	start := newLaunch(input.Product, openLane, true)
 	start.parent, start.input = parent, input
 	_, code := s.daemon.directory.reserveFresh(value, start)
 	if code != 0 {

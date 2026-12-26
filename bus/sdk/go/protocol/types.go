@@ -65,13 +65,28 @@ type HelloDescription struct {
 	ExtraArguments      []ExtraArgument `json:"extra_arguments"`
 }
 
+const (
+	ModelDiscoveryMethod      = "lane.models"
+	ModelDiscoveryCapability  = "lane-models/1"
+	ModelDiscoveryInfoKey     = "sessionbus_lane_models"
+	ModelDiscoveryTokenPrefix = UnknownTransferTokenPrefix + "lm1:"
+	ModelQueryTokenPrefix     = ModelDiscoveryTokenPrefix + "query:"
+)
+
+type ModelCatalog struct {
+	State  string   `json:"state" tstype:"'available' | 'unavailable' | 'unsupported'"`
+	Models []string `json:"models"`
+}
+
 type WorkerHello struct {
-	SupportsUnknownTransfer bool    `json:"supports_unknown_transfer,omitempty"`
-	SupportsPolicy          bool    `json:"supports_policy,omitempty"`
-	SupportsAvailability    bool    `json:"supports_availability,omitempty"`
-	SupportsTransfer        bool    `json:"supports_transfer,omitempty"`
-	Protocol                Integer `json:"protocol"`
-	LaunchToken             string  `json:"launch_token"`
+	SupportsModelDiscovery  bool          `json:"supports_model_discovery,omitempty"`
+	ModelCatalog            *ModelCatalog `json:"model_catalog,omitempty"`
+	SupportsUnknownTransfer bool          `json:"supports_unknown_transfer,omitempty"`
+	SupportsPolicy          bool          `json:"supports_policy,omitempty"`
+	SupportsAvailability    bool          `json:"supports_availability,omitempty"`
+	SupportsTransfer        bool          `json:"supports_transfer,omitempty"`
+	Protocol                Integer       `json:"protocol"`
+	LaunchToken             string        `json:"launch_token"`
 	HelloDescription        `tstype:",extends"`
 }
 
@@ -241,6 +256,14 @@ type LaneDescribeRequest struct {
 }
 
 type LaneDescribeResult = HelloDescription
+
+type LaneModelsRequest = LaneDescribeRequest
+
+type LaneModelsResult struct {
+	Product      string `json:"product"`
+	Host         string `json:"host"`
+	ModelCatalog `tstype:",extends"`
+}
 
 type LaneSpawnRequest struct {
 	Persistent      *bool        `json:"persistent,omitempty"`

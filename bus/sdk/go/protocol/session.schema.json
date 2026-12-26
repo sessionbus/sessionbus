@@ -25,11 +25,15 @@
         "supports_transfer": {"type":"boolean","const":true},
         "supports_unknown_transfer": {"type":"boolean","const":true},
         "supports_availability": {"type":"boolean","const":true},
-        "supports_policy": {"type":"boolean","const":true}
+        "supports_policy": {"type":"boolean","const":true},
+        "supports_model_discovery": {"type":"boolean","const":true},
+        "model_catalog": {"$ref":"#/$defs/ModelCatalog"}
       },
-      "allOf": [{"if":{"required":["launch_token"]},"then":{"allOf":[{"required":["launch_token","supported_open_fields","extra_arguments"]},{"not":{"required":["session_id"]}},{"not":{"required":["name"]}},{"not":{"required":["groups"]}},{"not":{"required":["info"]}}]},"else":{"allOf":[{"required":["session_id","groups","info"]},{"not":{"required":["supported_open_fields"]}},{"not":{"required":["supports_message_run"]}},{"not":{"required":["supports_transfer"]}},{"not":{"required":["supports_unknown_transfer"]}},{"not":{"required":["supports_availability"]}},{"not":{"required":["supports_policy"]}},{"not":{"required":["extra_arguments"]}},{"not":{"required":["version"]}}]}}]
+      "allOf": [{"if":{"required":["launch_token"]},"then":{"allOf":[{"required":["launch_token","supported_open_fields","extra_arguments"]},{"not":{"required":["session_id"]}},{"not":{"required":["name"]}},{"not":{"required":["groups"]}},{"not":{"required":["info"]}}]},"else":{"allOf":[{"required":["session_id","groups","info"]},{"not":{"required":["supported_open_fields"]}},{"not":{"required":["supports_message_run"]}},{"not":{"required":["supports_transfer"]}},{"not":{"required":["supports_unknown_transfer"]}},{"not":{"required":["supports_availability"]}},{"not":{"required":["supports_policy"]}},{"not":{"required":["extra_arguments"]}},{"not":{"required":["version"]}}]}},
+        {"if":{"required":["supports_model_discovery"]},"then":{"required":["launch_token"],"properties":{"launch_token":{"pattern":"^sbt1:av1:fp1:ut1:lm1:"}}}},
+        {"if":{"required":["model_catalog"]},"then":{"required":["launch_token"],"properties":{"launch_token":{"pattern":"^sbt1:av1:fp1:ut1:lm1:query:"}}}}]
     },
-    "SessionHelloResult": {"type":"object","additionalProperties":false,"properties":{"capabilities":{"type":"array","uniqueItems":true,"items":{"enum":["transfer/1","availability/1","policy/1"]}}}},
+    "SessionHelloResult": {"type":"object","additionalProperties":false,"properties":{"capabilities":{"type":"array","uniqueItems":true,"items":{"enum":["transfer/1","availability/1","policy/1","lane-models/1"]}}}},
     "SessionSupersededRequest": {"type": "object", "additionalProperties": false},
     "SessionSupersededResult": {"type": "object", "additionalProperties": false},
     "SessionListRequest": {
@@ -205,6 +209,27 @@
       "additionalProperties": false,
       "required": ["product"],
       "properties": {"product": {"type": "string", "minLength": 1}, "host": {"type": "string", "minLength": 1}}
+    },
+    "LaneModelIDs": {
+      "type": "array", "uniqueItems": true, "maxItems": 1024,
+      "items": {"type":"string","minLength":1,"maxLength":192,"pattern":"^[\\p{L}\\p{M}\\p{N}\\p{P}\\p{S}\\p{Zs}]+$"}
+    },
+    "ModelCatalog": {
+      "type":"object","additionalProperties":false,"required":["state","models"],
+      "properties":{"state":{"enum":["available","unavailable","unsupported"]},"models":{"$ref":"#/$defs/LaneModelIDs"}},
+      "if":{"properties":{"state":{"const":"available"}}},
+      "else":{"properties":{"models":{"maxItems":0}}}
+    },
+    "LaneModelsResult": {
+      "type":"object","additionalProperties":false,"required":["product","host","state","models"],
+      "properties":{
+        "product":{"type":"string","minLength":1},
+        "host":{"type":"string","minLength":1},
+        "state":{"enum":["available","unavailable","unsupported"]},
+        "models":{"$ref":"#/$defs/LaneModelIDs"}
+      },
+      "if":{"properties":{"state":{"const":"available"}}},
+      "else":{"properties":{"models":{"maxItems":0}}}
     },
     "LaneDescribeResult": {
       "type": "object",

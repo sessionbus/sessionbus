@@ -19,6 +19,7 @@ func TestCallerWireActions(t *testing.T) {
 		{"send", "message.send", `{"target":"lane","message":"hi"}`, `{"message_id":"m","deliveries":[]}`, MessageSendRequest{Target: "lane", Message: "hi"}},
 		{"spawn", "lane.spawn", `{"name":"child","product":"example-peer","open":{},"trace":"events"}`, `{"session_id":"child@local"}`, LaneSpawnRequest{Name: "child", Product: "example-peer", Open: &OpenOptions{}, Trace: "events"}},
 		{"trace", "trace.configure", `{"session_id":"child@local","mode":"content"}`, `{"session_id":"child@local","mode":"content"}`, TraceConfigureRequest{SessionID: "child@local", Mode: "content"}},
+		{"models", "lane.models", `{"product":"example-peer","host":"alpha"}`, `{"product":"example-peer","host":"alpha","state":"available","models":["p/m"]}`, LaneDescribeRequest{Product: "example-peer", Host: "alpha"}},
 		{"describe", "lane.describe", `{"product":"example-peer"}`, `{"product":"example-peer","supported_open_fields":[],"extra_arguments":[]}`, LaneDescribeRequest{Product: "example-peer"}},
 		{"run", "turn.run", `{"session_id":"child@local","input":"hi"}`, `{"session_id":"child@local","run_id":"g/1","state":"done","result":{"outcome":"completed","result":"hi"}}`, TurnRunRequest{SessionID: "child@local", Input: "hi"}},
 		{"interrupt", "turn.interrupt", `{"session_id":"child@local"}`, `{}`, SessionTarget{SessionID: "child@local"}},
@@ -99,7 +100,7 @@ func TestCallerActionRejectsInvalidInput(t *testing.T) {
 			}
 		})
 	}
-	if !reflect.DeepEqual(Actions, []string{"list", "send", "spawn", "describe", "trace", "run", "start", "wait", "status", "interrupt", "close", "forget", "ack", "transfer.offer", "transfer.request", "transfer.accept", "transfer.cancel", "transfer.status"}) {
+	if !reflect.DeepEqual(Actions, []string{"list", "send", "spawn", "describe", "models", "trace", "run", "start", "wait", "status", "interrupt", "close", "forget", "ack", "transfer.offer", "transfer.request", "transfer.accept", "transfer.cancel", "transfer.status"}) {
 		t.Fatalf("actions = %v", Actions)
 	}
 }

@@ -139,7 +139,7 @@ func validateClosedFixture(definition string, raw []byte) error {
 
 		"SessionHelloResult": "session.hello", "SessionSupersededResult": "session.superseded", "SessionListResult": "session.list",
 		"MessageSendResult": "message.send", "MessageDeliverResult": "message.deliver", "DeliveryReceipt": "message.deliver",
-		"LaneDescribeResult": "lane.describe", "LaneSpawnResult": "lane.spawn", "TraceConfigureResult": "trace.configure", "SessionOpenResult": "session.open",
+		"LaneDescribeResult": "lane.describe", "LaneModelsResult": ModelDiscoveryMethod, "LaneSpawnResult": "lane.spawn", "TraceConfigureResult": "trace.configure", "SessionOpenResult": "session.open",
 		"RunStatus": "turn.run", "TurnInterruptResult": "turn.interrupt", "SessionCloseResult": "session.close",
 	}
 	if method := params[definition]; method != "" {
@@ -207,7 +207,7 @@ func TestSchemaDefinitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"DeliveryReceipt", "DeliverySource", "ExtraArgument", "HostProducts", "LaneDescribeRequest", "LaneDescribeResult", "LaneSpawnRequest", "LaneSpawnResult", "MessageDeliverRequest", "MessageDeliverResult", "MessageSendDelivery", "MessageSendRequest", "MessageSendResult", "RPCError", "RPCErrorResponse", "SessionCloseRequest", "SessionCloseResult", "SessionHelloRequest", "SessionHelloResult", "SessionListRequest", "SessionListResult", "SessionOpenOptions", "SessionOpenRequest", "SessionOpenResult", "SessionSummary", "SessionSupersededRequest", "SessionSupersededResult", "SpawnFailedData", "TurnInterruptRequest", "TurnInterruptResult", "TurnRunRequest", "TurnRunResult"}
-	want = append(want, "ExecuteRequest", "LanePolicy", "ReadRequest", "RunRef", "RunStatus", "TurnReady", "WaitRequest", "SessionSelfInfo", "TraceConfigureRequest", "TraceConfigureResult")
+	want = append(want, "LaneModelIDs", "LaneModelsResult", "ModelCatalog", "ExecuteRequest", "LanePolicy", "ReadRequest", "RunRef", "RunStatus", "TurnReady", "WaitRequest", "SessionSelfInfo", "TraceConfigureRequest", "TraceConfigureResult")
 	want = append(want, "TransferOffer", "TransferRequest", "TransferTarget", "TransferAccept", "TransferDescriptor", "TransferPrepare", "TransferPrepared", "TransferStart", "TransferStarted", "TransferChunk", "TransferCredit", "TransferFinish", "TransferFailure", "TransferTerminal", "TransferNotice")
 	slicesSort(want)
 	got := make([]string, 0, len(root.Definitions))

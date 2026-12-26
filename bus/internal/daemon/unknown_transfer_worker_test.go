@@ -22,7 +22,7 @@ func TestUnknownTransferWorkerRequiresFlagTransportAndIssuedPrefix(t *testing.T)
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			d, s, peer := reviewSession(t)
-			start := &launch{token: test.token, product: "fixture", entry: &entry{}, claimed: make(chan struct{}, 1), describe: true}
+			start := &launch{token: test.token, product: "fixture", entry: &entry{}, claimed: make(chan struct{}, 1), purpose: describeLane}
 			d.directory.tokens[test.token] = start
 			fields := map[string]any{"protocol": 1, "product": "fixture", "launch_token": test.token, "supported_open_fields": []string{}, "extra_arguments": []any{}, "supports_availability": true, "supports_policy": true}
 			if test.transfer {

@@ -13,6 +13,23 @@ const { TOKEN_PREFIX, CAPABILITY, UNKNOWN_INFO_KEY, UNKNOWN_TOKEN_PREFIX } = req
 
 const ENV = ["SESSIONBUS_LAUNCH_TOKEN", "SESSIONBUS_LOCAL_KEY", "SESSIONBUS_SOCKET"];
 const never = new Promise(() => {});
+const MODEL_DISCOVERY_TOKEN_PREFIX = UNKNOWN_TOKEN_PREFIX + "lm1:";
+const MODEL_DISCOVERY_CAPABILITY = "lane-models/1";
+
+async function workerModelCatalog(callbacks, signal) {
+  if (typeof callbacks.models !== "function") return {};
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(40_000)]);
+  try {
+    const models = await callbacks.models(deadline);
+    deadline.throwIfAborted();
+    if (models === undefined) return {};
+    const catalog = { state: "available", models };
+    if (validate("ModelCatalog", catalog)) return { model_catalog: catalog };
+  } catch {
+    // Native output and errors are never published in the worker hello.
+  }
+  return { model_catalog: { state: "unavailable", models: [] } };
+}
 
 class Run {
   constructor(parent) {
@@ -57,16 +74,23 @@ class Worker {
       const { socket, token } = environment(this.env, true);
       const hello = await this.callbacks.hello(this.controller.signal);
       this.supportsWake = hello.supports_message_run === true;
+      const modelDiscovery = token.startsWith(MODEL_DISCOVERY_TOKEN_PREFIX);
+      const catalog = token.startsWith(MODEL_DISCOVERY_TOKEN_PREFIX + "query:")
+        ? await workerModelCatalog(this.callbacks, this.controller.signal) : {};
       const stream = this.connect(socket);
       this.connection = new Connection(stream, true, (request) => this._handle(request));
       this.connection.signal.addEventListener("abort", () => this.controller.abort(this.connection.signal.reason), { once: true });
       const supportsTransfer = this.transfers && token.startsWith(TOKEN_PREFIX);
-      await this.connection.call("session.hello", { protocol: 1, launch_token: token, ...hello, ...(supportsTransfer ? { supports_transfer: true } : {}), ...(token.startsWith("sbt1:av1:") ? { supports_availability: true } : {}), ...(token.startsWith("sbt1:av1:fp1:") ? { supports_policy: true } : {}), ...(supportsTransfer && token.startsWith(UNKNOWN_TOKEN_PREFIX) ? { supports_unknown_transfer: true } : {}) }, this.controller.signal, result => {
+      await this.connection.call("session.hello", { protocol: 1, launch_token: token, ...hello, ...catalog, ...(modelDiscovery ? { supports_model_discovery: true } : {}), ...(supportsTransfer ? { supports_transfer: true } : {}), ...(token.startsWith("sbt1:av1:") ? { supports_availability: true } : {}), ...(token.startsWith("sbt1:av1:fp1:") ? { supports_policy: true } : {}), ...(supportsTransfer && token.startsWith(UNKNOWN_TOKEN_PREFIX) ? { supports_unknown_transfer: true } : {}) }, this.controller.signal, result => {
+        this.modelsEnabled = result.capabilities?.includes(MODEL_DISCOVERY_CAPABILITY) === true;
         this.transfers?.attach(this.connection, this.controller.signal, supportsTransfer && result.capabilities?.includes(CAPABILITY) === true);
       }); cause = await this.connection.done; throw cause;
     } finally { this.run?.finish?.(); try { await this.transfers?.closeConnectionGeneration(); await this._closeProduct(); } finally { this.finish(cause); } }
   }
-  call(method, params, signal = this.controller.signal) { return this.connection.call(method, params, signal); }
+  call(method, params, signal = this.controller.signal) {
+    if (method === "lane.models" && !this.modelsEnabled) return Promise.reject(new Error("lane model discovery unsupported"));
+    return this.connection.call(method, params, signal);
+  }
   shutdown() { this.connection?.close(); }
   _handle(request) {
     if (this.transfers?.handleConnectionRequest(this.connection, request)) return;
@@ -227,7 +251,11 @@ class Peer {
     this.ready = this._open();
     this.caller = new Caller(this, options.caller);
   }
-  call(method, params, signal) { if (!this.connection) return Promise.reject(new Error("not connected")); return this.connection.call(method, params, signal); }
+  call(method, params, signal) {
+    if (!this.connection) return Promise.reject(new Error("not connected"));
+    if (method === "lane.models" && !this.modelsEnabled) return Promise.reject(new Error("lane model discovery unsupported"));
+    return this.connection.call(method, params, signal);
+  }
   rehello(signal, name, info) { return this._change({ name, info }, false, signal); }
   replace(identity) { return this._change(identity, true); }
   async _change(update, replacement, signal) {
@@ -256,9 +284,9 @@ class Peer {
     try { await this._hello(connection); } catch (error) { if (this._failHello(error, connection)) return never; connection.close(); }
     if (!connection.signal.aborted) void connection.done.then(() => this._lost(connection)); else this._lost(connection);
   }
-  async _hello(connection, identity = this.identity, acknowledged) { for (;;) { let installed = false; const info = { ...identity.info, sessionbus_availability: 1, sessionbus_policy: 1 }; delete info.sessionbus_transfer; delete info[UNKNOWN_INFO_KEY]; if (this.transfers) { info.sessionbus_transfer = 1; info[UNKNOWN_INFO_KEY] = 1; } const result = await connection.call("session.hello", { protocol: 1, ...identity, info }, undefined, helloResult => {
+  async _hello(connection, identity = this.identity, acknowledged) { for (;;) { let installed = false; const info = { ...identity.info, sessionbus_availability: 1, sessionbus_policy: 1, sessionbus_lane_models: 1 }; delete info.sessionbus_transfer; delete info[UNKNOWN_INFO_KEY]; if (this.transfers) { info.sessionbus_transfer = 1; info[UNKNOWN_INFO_KEY] = 1; } const result = await connection.call("session.hello", { protocol: 1, ...identity, info }, undefined, helloResult => {
     if (this.wire !== connection || this.terminal) throw new Error("not connected");
-    if (identity === this.identity) { if (this.admitted?.session_id !== identity.session_id || !this.identityController || this.identityController.signal.aborted) this.identityController = new AbortController(); this.admitted = identity; this.connection = connection; this.transfers?.attach(connection, this.identityController.signal, helloResult.capabilities?.includes(CAPABILITY) === true); installed = true; }
+    if (identity === this.identity) { if (this.admitted?.session_id !== identity.session_id || !this.identityController || this.identityController.signal.aborted) this.identityController = new AbortController(); this.admitted = identity; this.connection = connection; this.modelsEnabled = helloResult.capabilities?.includes(MODEL_DISCOVERY_CAPABILITY) === true; this.transfers?.attach(connection, this.identityController.signal, helloResult.capabilities?.includes(CAPABILITY) === true); installed = true; }
   }); if (installed) { acknowledged?.(); return result; } identity = this.identity; } }
   _lost(connection) { if (this.wire !== connection || this.terminal) return; this.wire = null; this.connection = null; this.admitted = null; this.identityController?.abort(connection.signal.reason); this.identityController = null; this.caller.disconnected(); this.schedule(() => { this.ready = this._open(); }, 2000); }
   _failHello(error, connection) { if (!(error instanceof ProtocolError) || error.code !== -32602) return false; this.terminal = true; this.error = error; this.wire = null; this.connection = null; this.identityController?.abort(error); this.identityController = null; this.admitted = null; this.caller.disconnected(); connection.close(); this.finish(); return true; }

@@ -12,6 +12,10 @@ addressed messaging and optional managed-session controls. Two sessions of the
 same product use the same bus as sessions from different products; a participant
 can also be a tool or another program implementing the protocol.
 
+To discover lane-model IDs before spawning, use the `models` action with
+`product` and optional `host`.
+[Quickstart](QUICKSTART.md#choose-a-lane-model)
+
 ## What can you do with it?
 
 - **Connect colleagues you already have.** Start sessions in a shared group

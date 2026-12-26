@@ -105,3 +105,17 @@ A new lane joins its parent's private group and its own; it does not inherit
 every other group. Use `extra_groups` when an existing reviewer or collector
 needs visibility. Cross-host use adds a
 [federation hub](README.md#connect-hosts-to-a-hub); local use does not need one.
+
+
+### Choose a lane model
+
+Query the installed product on the host where the lane will run.
+
+```json
+{"action":"models","arguments":{"product":"codex-peer","host":"workstation"}}
+```
+
+If `state` is `available`, use one returned ID as `open.model` in
+`spawn` on the same host. Omitting `host` queries your local Sessionbus
+host. Use `describe` to check the product's other launch options.
+[Protocol reference](bus/docs/PROTOCOL.md#lanemodels)

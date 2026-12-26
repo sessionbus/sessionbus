@@ -33,6 +33,8 @@ type (
 	MessageSendResult   = protocol.MessageSendResult
 	LaneDescribeRequest = protocol.LaneDescribeRequest
 	LaneDescribeResult  = protocol.LaneDescribeResult
+	LaneModelsRequest   = protocol.LaneModelsRequest
+	LaneModelsResult    = protocol.LaneModelsResult
 	LaneSpawnRequest    = protocol.LaneSpawnRequest
 	LaneSpawnResult     = protocol.LaneSpawnResult
 	TurnRunRequest      = protocol.TurnRunRequest
