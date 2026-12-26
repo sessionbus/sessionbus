@@ -507,3 +507,26 @@ test("model discovery is an opt-in rowless worker hello", async (t) => {
     });
   }
 });
+
+test("shutdown during a native catalog probe never dials the daemon", async () => {
+  const started = deferred(), release = deferred();
+  let dialed = false;
+  const worker = new Worker({
+    hello: () => ({ product: "fixture-worker", supported_open_fields: [], extra_arguments: [] }),
+    models(signal) {
+      started.resolve(signal);
+      return release.promise;
+    },
+  }, { SESSIONBUS_SOCKET: "/fixture/socket", SESSIONBUS_LAUNCH_TOKEN: "sbt1:av1:fp1:ut1:lm1:query:token" },
+  { connect() { dialed = true; throw new Error("unexpected catalog hello"); } });
+  const serving = worker.serve().catch(error => error);
+  const signal = await started.promise;
+  worker.shutdown();
+  const aborted = signal.aborted;
+  release.resolve(["provider/model"]);
+  const error = await serving;
+  assert.equal(aborted, true);
+  assert.equal(dialed, false);
+  assert.equal(error.name, "AbortError");
+  await worker.closed;
+});

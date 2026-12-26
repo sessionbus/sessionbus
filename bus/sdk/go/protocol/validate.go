@@ -448,6 +448,11 @@ func stringsOf(value any) []string {
 
 // ValidateTurnResult validates a native terminal independently of caller methods.
 func ValidateModelCatalog(value ModelCatalog) error {
+	for _, id := range value.Models {
+		if !utf8.ValidString(id) {
+			return errInvalid
+		}
+	}
 	raw, err := json.Marshal(value)
 	if err != nil {
 		return err

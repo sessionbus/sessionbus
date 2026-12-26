@@ -109,7 +109,12 @@ needs visibility. Cross-host use adds a
 
 ### Choose a lane model
 
-Query the installed product on the host where the lane will run.
+Use a Sessionbus integration that exposes the `models` action and a daemon
+that supports it. For a remote query, the origin daemon, hub and destination
+daemon all need the model-discovery protocol.
+
+Invoke the Sessionbus tool to query the installed product on the host where
+the lane will run.
 
 ```json
 {"action":"models","arguments":{"product":"codex-peer","host":"workstation"}}
@@ -118,4 +123,10 @@ Query the installed product on the host where the lane will run.
 If `state` is `available`, use one returned ID as `open.model` in
 `spawn` on the same host. Omitting `host` queries your local Sessionbus
 host. Use `describe` to check the product's other launch options.
+
+The reference caller also supports the underlying wire method.
+
+```sh
+sessionbus-call lane.models '{"product":"codex-peer","host":"workstation"}'
+```
 [Protocol reference](bus/docs/PROTOCOL.md#lanemodels)

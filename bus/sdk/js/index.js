@@ -77,6 +77,7 @@ class Worker {
       const modelDiscovery = token.startsWith(MODEL_DISCOVERY_TOKEN_PREFIX);
       const catalog = token.startsWith(MODEL_DISCOVERY_TOKEN_PREFIX + "query:")
         ? await workerModelCatalog(this.callbacks, this.controller.signal) : {};
+      this.controller.signal.throwIfAborted();
       const stream = this.connect(socket);
       this.connection = new Connection(stream, true, (request) => this._handle(request));
       this.connection.signal.addEventListener("abort", () => this.controller.abort(this.connection.signal.reason), { once: true });
@@ -91,7 +92,10 @@ class Worker {
     if (method === "lane.models" && !this.modelsEnabled) return Promise.reject(new Error("lane model discovery unsupported"));
     return this.connection.call(method, params, signal);
   }
-  shutdown() { this.connection?.close(); }
+  shutdown() {
+    if (this.connection) this.connection.close();
+    else this.controller.abort();
+  }
   _handle(request) {
     if (this.transfers?.handleConnectionRequest(this.connection, request)) return;
     if (request.method === "session.superseded") { void this.connection.result(request, {}).finally(() => this.shutdown()); return; }

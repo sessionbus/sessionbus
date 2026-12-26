@@ -274,3 +274,12 @@ func slicesSort(values []string) {
 		}
 	}
 }
+
+func TestModelCatalogRejectsInvalidUTF8WithoutChangingValidIDs(t *testing.T) {
+	if ValidateModelCatalog(ModelCatalog{State: "available", Models: []string{string([]byte{0xff})}}) == nil {
+		t.Fatal("invalid UTF-8 would silently be replaced on the wire")
+	}
+	if err := ValidateModelCatalog(ModelCatalog{State: "available", Models: []string{"provider/�"}}); err != nil {
+		t.Fatalf("valid replacement-character ID was rejected: %v", err)
+	}
+}
