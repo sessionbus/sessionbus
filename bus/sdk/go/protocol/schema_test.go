@@ -151,6 +151,16 @@ func validateClosedFixture(definition string, raw []byte) error {
 		return err
 	}
 	switch definition {
+	case "LaneModelIDs":
+		if err := validateDefinition(definition, raw); err != nil {
+			return err
+		}
+		return DecodeJSON(raw, new([]string))
+	case "ModelCatalog":
+		if err := validateDefinition(definition, raw); err != nil {
+			return err
+		}
+		return DecodeJSON(raw, new(ModelCatalog))
 	case "TurnRunResult":
 		var value TurnResult
 		if err := validateDefinition("TurnRunResult", raw); err != nil {
