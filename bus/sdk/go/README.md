@@ -26,4 +26,4 @@ catalog. Use `ErrModelDiscoveryUnsupported` when the native build has no
 catalog. Other errors produce the unavailable state without exposing native
 diagnostics. Honor the supplied context and reap any native child before
 returning. Catalog discovery runs without opening a native lane.
-[Protocol reference](../../docs/PROTOCOL.md#lanemodels)
+[Protocol reference](https://github.com/sessionbus/sessionbus/blob/main/bus/docs/PROTOCOL.md#lanemodels)
