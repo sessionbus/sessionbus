@@ -6,7 +6,7 @@ const net = require("node:net");
 const { performance } = require("node:perf_hooks");
 const { isDeepStrictEqual } = require("node:util");
 const { ACTIONS, Caller } = require("./caller.js");
-const { Connection, ProtocolError } = require("./connection.js");
+const { Connection, ProtocolError, MODEL_DISCOVERY_CAPABILITY } = require("./connection.js");
 const { schema, validate, encode } = require("./schema.js");
 const { Transfers, ErrTransferCommitUnknown } = require("./transfers.js");
 const { TOKEN_PREFIX, CAPABILITY, UNKNOWN_INFO_KEY, UNKNOWN_TOKEN_PREFIX, transferFrameFits } = require("./transfer-protocol.js");
@@ -14,7 +14,6 @@ const { TOKEN_PREFIX, CAPABILITY, UNKNOWN_INFO_KEY, UNKNOWN_TOKEN_PREFIX, transf
 const ENV = ["SESSIONBUS_LAUNCH_TOKEN", "SESSIONBUS_LOCAL_KEY", "SESSIONBUS_SOCKET"];
 const never = new Promise(() => {});
 const MODEL_DISCOVERY_TOKEN_PREFIX = UNKNOWN_TOKEN_PREFIX + "lm1:";
-const MODEL_DISCOVERY_CAPABILITY = "lane-models/1";
 
 async function workerModelCatalog(callbacks, signal) {
   if (typeof callbacks.models !== "function") return {};

@@ -105,8 +105,11 @@ as the current OS user in every product/mode. No native policy/mode mapping or
 permission-scope refusal is applied; real OS I/O failures remain failures. A raw
 `Connection` owner uses `new Transfers()`, registers `handleConnectionRequest`
 before `helloObserved`, supplies an identity-lifetime signal and joins
-`closeConnectionGeneration` on disposal. Custom `transferExecutor` options remain
-available for controlled integrations, without changing the default.
+`closeConnectionGeneration` on disposal. `helloObserved` also negotiates
+`lane-models/1` for that connection. A model query is refused locally until the
+daemon advertises support, and other calls remain usable. Custom
+`transferExecutor` options remain available for controlled integrations, without
+changing the default.
 
 The direct implementation reads a regular file and writes one random exclusive
 0600 sibling temp. JS no-replace publication uses atomic hard-link creation;
