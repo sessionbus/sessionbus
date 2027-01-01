@@ -139,7 +139,7 @@ func validateClosedFixture(definition string, raw []byte) error {
 
 		"SessionHelloResult": "session.hello", "SessionSupersededResult": "session.superseded", "SessionListResult": "session.list",
 		"MessageSendResult": "message.send", "MessageDeliverResult": "message.deliver", "DeliveryReceipt": "message.deliver",
-		"LaneDescribeResult": "lane.describe", "LaneSpawnResult": "lane.spawn", "TraceConfigureResult": "trace.configure", "SessionOpenResult": "session.open",
+		"LaneDescribeResult": "lane.describe", "LaneModelsResult": ModelDiscoveryMethod, "LaneSpawnResult": "lane.spawn", "TraceConfigureResult": "trace.configure", "SessionOpenResult": "session.open",
 		"RunStatus": "turn.run", "TurnInterruptResult": "turn.interrupt", "SessionCloseResult": "session.close",
 	}
 	if method := params[definition]; method != "" {
@@ -151,6 +151,16 @@ func validateClosedFixture(definition string, raw []byte) error {
 		return err
 	}
 	switch definition {
+	case "LaneModelIDs":
+		if err := validateDefinition(definition, raw); err != nil {
+			return err
+		}
+		return DecodeJSON(raw, new([]string))
+	case "ModelCatalog":
+		if err := validateDefinition(definition, raw); err != nil {
+			return err
+		}
+		return DecodeJSON(raw, new(ModelCatalog))
 	case "TurnRunResult":
 		var value TurnResult
 		if err := validateDefinition("TurnRunResult", raw); err != nil {
@@ -207,7 +217,7 @@ func TestSchemaDefinitions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{"DeliveryReceipt", "DeliverySource", "ExtraArgument", "HostProducts", "LaneDescribeRequest", "LaneDescribeResult", "LaneSpawnRequest", "LaneSpawnResult", "MessageDeliverRequest", "MessageDeliverResult", "MessageSendDelivery", "MessageSendRequest", "MessageSendResult", "RPCError", "RPCErrorResponse", "SessionCloseRequest", "SessionCloseResult", "SessionHelloRequest", "SessionHelloResult", "SessionListRequest", "SessionListResult", "SessionOpenOptions", "SessionOpenRequest", "SessionOpenResult", "SessionSummary", "SessionSupersededRequest", "SessionSupersededResult", "SpawnFailedData", "TurnInterruptRequest", "TurnInterruptResult", "TurnRunRequest", "TurnRunResult"}
-	want = append(want, "ExecuteRequest", "LanePolicy", "ReadRequest", "RunRef", "RunStatus", "TurnReady", "WaitRequest", "SessionSelfInfo", "TraceConfigureRequest", "TraceConfigureResult")
+	want = append(want, "LaneModelIDs", "LaneModelsResult", "ModelCatalog", "ExecuteRequest", "LanePolicy", "ReadRequest", "RunRef", "RunStatus", "TurnReady", "WaitRequest", "SessionSelfInfo", "TraceConfigureRequest", "TraceConfigureResult")
 	want = append(want, "TransferOffer", "TransferRequest", "TransferTarget", "TransferAccept", "TransferDescriptor", "TransferPrepare", "TransferPrepared", "TransferStart", "TransferStarted", "TransferChunk", "TransferCredit", "TransferFinish", "TransferFailure", "TransferTerminal", "TransferNotice")
 	slicesSort(want)
 	got := make([]string, 0, len(root.Definitions))
@@ -262,5 +272,43 @@ func slicesSort(values []string) {
 				values[i], values[j] = values[j], values[i]
 			}
 		}
+	}
+}
+
+func TestModelCatalogRejectsInvalidUTF8WithoutChangingValidIDs(t *testing.T) {
+	if ValidateModelCatalog(ModelCatalog{State: "available", Models: []string{string([]byte{0xff})}}) == nil {
+		t.Fatal("invalid UTF-8 would silently be replaced on the wire")
+	}
+	if err := ValidateModelCatalog(ModelCatalog{State: "available", Models: []string{"provider/�"}}); err != nil {
+		t.Fatalf("valid replacement-character ID was rejected: %v", err)
+	}
+}
+
+func TestModelSelectorsRejectUnpairedSurrogateEscapes(t *testing.T) {
+	for _, tc := range []struct {
+		selector string
+		valid    bool
+	}{
+		{`"p/\ud800"`, false},
+		{`"p/\udfff"`, false},
+		{`"p/\ud800\ud800"`, false},
+		{`"p/\ud800\ufffd"`, false},
+		{`"p/\ud83d\ude00"`, true},
+		{`"p/�"`, true},
+		{`"p/\ufffd"`, true},
+		{`"p/\\ud800"`, true},
+	} {
+		hello := []byte(`{"protocol":1,"product":"fixture","launch_token":"sbt1:av1:fp1:ut1:lm1:query:id","supported_open_fields":[],"extra_arguments":[],"model_catalog":{"state":"available","models":[` + tc.selector + `]}}`)
+		if _, err := DecodeParams("session.hello", hello); (err == nil) != tc.valid {
+			t.Errorf("hello selector %s, expected valid=%v: %v", tc.selector, tc.valid, err)
+		}
+		reply := []byte(`{"product":"fixture","host":"alpha","state":"available","models":[` + tc.selector + `]}`)
+		if _, err := DecodeResult(ModelDiscoveryMethod, reply); (err == nil) != tc.valid {
+			t.Errorf("reply selector %s, expected valid=%v: %v", tc.selector, tc.valid, err)
+		}
+	}
+	hello := []byte(`{"protocol":1,"product":"fixture","session_id":"root","groups":[],"info":{"value":"\ud800"}}`)
+	if _, err := DecodeParams("session.hello", hello); err != nil {
+		t.Fatalf("raw selector validation affected unrelated metadata: %v", err)
 	}
 }

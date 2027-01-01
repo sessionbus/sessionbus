@@ -105,3 +105,28 @@ A new lane joins its parent's private group and its own; it does not inherit
 every other group. Use `extra_groups` when an existing reviewer or collector
 needs visibility. Cross-host use adds a
 [federation hub](README.md#connect-hosts-to-a-hub); local use does not need one.
+
+
+### Choose a lane model
+
+Use a Sessionbus integration that exposes the `models` action and a daemon
+that supports it. For a remote query, the origin daemon, hub and destination
+daemon all need the model-discovery protocol.
+
+Invoke the Sessionbus tool to query the product installed on your local host.
+
+```json
+{"action":"models","arguments":{"product":"codex-peer"}}
+```
+
+If `state` is `available`, use one returned ID as `open.model` in
+`spawn` on the same host. For a remote lane, set `host` to its configured
+Sessionbus host name in both calls. Use `describe` to check the product's
+other launch options.
+
+The reference caller also supports the underlying wire method.
+
+```sh
+sessionbus-call lane.models '{"product":"codex-peer"}'
+```
+[Protocol reference](bus/docs/PROTOCOL.md#lanemodels)

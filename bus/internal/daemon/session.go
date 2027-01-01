@@ -193,7 +193,7 @@ func (s *session) handleEvent(event any) {
 		s.connectionClosed()
 		if s.launch != nil {
 			if !s.committed && s.launchResult == nil {
-				s.abortLaunch(answer{code: protocol.SpawnFailed, data: failure(s.child, "worker exited before open")})
+				s.abortLaunch(answer{code: protocol.SpawnFailed, data: s.launch.failure(s.child, "worker exited before open")})
 			}
 			s.orderlyStop()
 		}
@@ -318,7 +318,7 @@ func (s *session) firstHello(frame protocol.Frame) {
 		s.unknownTransferCode = s.supportsTransfer && hello.SupportsUnknownTransfer
 		s.supportsAvailability = hello.SupportsAvailability
 		s.supportsPolicy = hello.SupportsPolicy
-		s.startLane(start, frame, hello.HelloDescription)
+		s.startLane(start, frame, hello)
 	default:
 		s.reject(frame, protocol.InvalidHello)
 	}

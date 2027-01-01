@@ -71,7 +71,7 @@ func TestReviewRejectedRunLeavesIdle(t *testing.T) {
 func TestReviewAbortKeepsClaimAndIDFenceThroughCleanup(t *testing.T) {
 	d := &Daemon{}
 	d.directory = newDirectory(d, nil)
-	start := newLaunch("worker", false, true)
+	start := newLaunch("worker", openLane, true)
 	start.parent = &ownership{id: "parent@local", token: "fixture"}
 	defer start.timer.Stop()
 	item, code := d.directory.reserveFresh(row{Name: "parent/lane@local"}, start)
@@ -195,7 +195,7 @@ func TestReviewLateChildKeepsHardStopIntent(t *testing.T) {
 	must(t, err)
 	t.Cleanup(child.Stop)
 	waitFile(t, ready)
-	s.launch = newLaunch("worker", false, true)
+	s.launch = newLaunch("worker", openLane, true)
 	t.Cleanup(func() { s.launch.timer.Stop() })
 	s.abortLaunch(answer{code: protocol.Timeout})
 	s.hardStop()
@@ -248,7 +248,7 @@ func TestReviewClaimedLaneRejectsNewControl(t *testing.T) {
 			t.Fatalf("%s after close claim = %d", method, code)
 		}
 	}
-	start := newLaunch("", false, false)
+	start := newLaunch("", openLane, false)
 	start.parent = &ownership{id: "parent@local", token: "fixture"}
 	t.Cleanup(func() { start.timer.Stop() })
 	if _, code = d.directory.reserveResume(item.row.SessionID, item.row.Groups, start); code != protocol.Busy {

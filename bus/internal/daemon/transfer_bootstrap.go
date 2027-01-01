@@ -34,5 +34,6 @@ func peerPublicInfo(info map[string]any) map[string]any {
 	delete(public, protocol.UnknownTransferInfoKey)
 	delete(public, protocol.AvailabilityInfoKey)
 	delete(public, protocol.PolicyInfoKey)
+	delete(public, protocol.ModelDiscoveryInfoKey)
 	return public
 }

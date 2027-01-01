@@ -2,7 +2,7 @@
 "use strict";
 
 const test = require("node:test"), assert = require("node:assert/strict");
-const { Connection, Transfers } = require("./index.js");
+const { Caller, Connection, Transfers } = require("./index.js");
 const { pair } = require("./test-support.js");
 
 const identity = { session_id: "source@local", product: "test", groups: [], info: {} };
@@ -17,7 +17,17 @@ function rawFixture(t, capabilities = ["transfer/1"], transfers = new Transfers(
   });
   bus = new Connection(two, false, request => {
     incoming.push(request);
-    const result = request.method === "session.hello" ? (capabilities ? { capabilities } : {}) : descriptor;
+    if (request.method === "lane.models" && !capabilities?.includes("lane-models/1")) {
+      void bus.error(request, -32600).finally(() => bus.close());
+      return;
+    }
+    let result;
+    switch (request.method) {
+      case "session.hello": result = capabilities?.length ? { capabilities } : {}; break;
+      case "session.list": result = { sessions: [] }; break;
+      case "lane.models": result = { product: "test", host: "local", state: "available", models: ["p/m"] }; break;
+      default: result = descriptor;
+    }
     void bus.result(request, result).catch(() => bus.close());
   });
   t.after(async () => {
@@ -110,4 +120,81 @@ test("cancelled same-wire attachment never displaces the live identity", { timeo
     assert.equal(f.transfers.current, first);
   }
   assert.deepEqual(await f.transfers.offer(offer), descriptor);
+});
+
+test("raw model discovery follows the latest accepted hello without disrupting list", { timeout: 2000 }, async t => {
+  const capabilities = [], f = rawFixture(t, capabilities);
+  const caller = new Caller(f.client);
+  const request = { product: "test" };
+  const hello = (seen) => f.transfers.helloObserved(f.client, identity, f.scope.signal, undefined, seen);
+  const methods = () => f.incoming.map(request => request.method);
+  const requireUnsupported = async () => {
+    const before = methods();
+    await assert.rejects(caller.models(request), /lane model discovery unsupported/);
+    assert.deepEqual(methods(), before);
+    assert.deepEqual(await caller.list({}), { sessions: [] });
+  };
+
+  await hello();
+  await requireUnsupported();
+  assert.equal(f.incoming[0].params.info.sessionbus_lane_models, 1);
+  assert.deepEqual(identity.info, {});
+
+  capabilities.push("lane-models/1");
+  let published;
+  await hello(() => { published = caller.models(request); });
+  assert.deepEqual(await published, { product: "test", host: "local", state: "available", models: ["p/m"] });
+
+  capabilities.pop();
+  await hello();
+  await requireUnsupported();
+
+  capabilities.push("lane-models/1");
+  const reason = new Error("owner refused publication");
+  let rejectedObserverCalled = false;
+  await assert.rejects(hello(() => {
+    rejectedObserverCalled = true;
+    throw reason;
+  }), error => error === reason || error.message === "sessionbus connection closed");
+  assert.equal(rejectedObserverCalled, true);
+  assert.equal(f.client.signal.aborted, true);
+  await assert.rejects(caller.models(request), /sessionbus connection closed/);
+  assert.equal(methods().filter(method => method === "lane.models").length, 1);
+});
+
+test("raw model downgrade releases an aborted request waiting for dispatch", { timeout: 2000 }, async t => {
+  const f = rawFixture(t, ["lane-models/1"]);
+  await f.transfers.helloObserved(f.client, identity, f.scope.signal);
+  const caller = new Caller(f.client);
+  let receiveHello;
+  const received = new Promise(resolve => { receiveHello = resolve; });
+  f.bus.handler = request => {
+    f.incoming.push(request);
+    receiveHello(request);
+  };
+  const rehello = f.transfers.helloObserved(f.client, identity, f.scope.signal);
+  const request = await received;
+  assert.equal(request.method, "session.hello");
+  const lastID = f.client.next;
+
+  // Hold a queued write while the reader observes the downgrade.
+  const cancellation = new AbortController(), reason = new Error("model query cancelled");
+  f.client.pumping = true;
+  const pending = caller.models({ product: "test" }, cancellation.signal);
+  void pending.catch(() => {});
+  try {
+    assert.equal(f.client.normalPending, 2);
+    await f.bus.result(request, {});
+    await rehello;
+    cancellation.abort(reason);
+  } finally {
+    f.client.pumping = false;
+    f.client._pump();
+  }
+  await assert.rejects(pending, error => error === reason);
+  assert.equal(f.client.next, lastID);
+  assert.equal(f.client.normalPending, 0);
+  assert.equal(f.client.controlWrites, 0);
+  assert.equal(f.client.writeBytes, 0);
+  assert.deepEqual(f.incoming.map(value => value.method), ["session.hello", "session.hello"]);
 });

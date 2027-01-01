@@ -814,9 +814,9 @@ func NewConnectionTransfers(executor TransferExecutor) (*Transfers, error) {
 	return newTransfers(executor), nil
 }
 
-// HelloObserved negotiates the SDK-owned reserved info key without adding a
-// field rejected by old daemons. The caller's identity observer and this exact
-// generation's transfer binding are installed before the next incoming frame.
+// HelloObserved negotiates SDK capabilities through reserved info keys. The
+// model discovery capability is recorded before the caller's identity observer,
+// and this exact generation's transfers are installed before the next frame.
 // generation must be the native identity lifetime, not a tool invocation.
 func (t *Transfers) HelloObserved(ctx, generation context.Context, wire *Connection, identity PeerIdentity, seen func() error) error {
 	if t == nil || generation == nil {
@@ -834,23 +834,30 @@ func (t *Transfers) HelloObserved(ctx, generation context.Context, wire *Connect
 	hello.Info[protocol.UnknownTransferInfoKey] = 1
 	hello.Info[protocol.AvailabilityInfoKey] = 1
 	hello.Info[protocol.PolicyInfoKey] = 1
+	hello.Info[protocol.ModelDiscoveryInfoKey] = 1
+	wire.RequireModelDiscoveryHello()
 	var result protocol.HelloResult
 	return wire.CallObserved(ctx, "session.hello", hello, &result, func() error {
 		if err := generation.Err(); err != nil {
 			return err
 		}
-		enabled := false
+		enabled, models := false, false
 		for _, c := range result.Capabilities {
-			if c == protocol.TransferCapability {
+			switch c {
+			case protocol.TransferCapability:
 				enabled = true
+			case protocol.ModelDiscoveryCapability:
+				models = true
 			}
 		}
 		attached := t.attach(wire, generation, enabled)
 		if enabled && attached == nil {
 			return ErrTransferUnsupported
 		}
+		wire.SetModelDiscovery(models)
 		if seen != nil {
 			if err := seen(); err != nil {
+				wire.SetModelDiscovery(false)
 				// Reject only this observed generation, never a newer connection
 				// admitted while the product observer was running.
 				if attached != nil {

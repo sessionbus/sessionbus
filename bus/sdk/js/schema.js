@@ -40,6 +40,7 @@ function issue(rule, value, path, withName) {
     }
   }
   if (Array.isArray(value)) {
+    if (rule.maxItems < value.length) return `${location(path)} must contain at most ${rule.maxItems} items`;
     if (rule.items) for (let index = 0; index < value.length; index++) { const problem = issue(rule.items, value[index], `${path}[${index}]`, withName); if (problem) return problem; }
     if (rule.uniqueItems) for (let index = 0; index < value.length; index++) if (value.slice(0, index).some((other) => isDeepStrictEqual(other, value[index]))) return `${location(`${path}[${index}]`)} must not duplicate an earlier item`;
   }

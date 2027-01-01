@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/antst/sessionbus/bus/sdk/go/internal/rpc"
 	"github.com/antst/sessionbus/bus/sdk/go/protocol"
@@ -26,6 +28,16 @@ type WorkerCallbacks interface {
 	Deliver(context.Context, DeliveryRequest, *Run) (DeliveryReceipt, error)
 	Close(context.Context, SessionCloseRequest) error
 }
+
+// WorkerModels is an optional read-only catalog for the default lane configuration.
+// It is called by a model query launch before any lane or native turn is opened.
+type WorkerModels interface {
+	Models(context.Context) ([]string, error)
+}
+
+// ErrModelDiscoveryUnsupported reports that the connection or native build
+// does not support model discovery.
+var ErrModelDiscoveryUnsupported = rpc.ErrModelDiscoveryUnsupported
 
 // RunInput is exactly one caller input or an idle delivery seed.
 type RunInput struct {
@@ -78,22 +90,23 @@ type Worker struct {
 	acknowledged uint64
 	waiters      int
 
-	product      WorkerCallbacks
-	caller       *Caller
-	dial         func(context.Context, string, string) (net.Conn, error)
-	mu           sync.Mutex
-	conn         *rpc.Conn
-	serveStarted bool
-	shuttingDown bool
-	serveCancel  context.CancelFunc
-	context      context.Context
-	cancel       context.CancelFunc
-	run          *Run
-	closeRequest SessionCloseRequest
-	opened       atomic.Bool
-	openDone     chan struct{}
-	once         sync.Once
-	closed       chan struct{}
+	product       WorkerCallbacks
+	caller        *Caller
+	dial          func(context.Context, string, string) (net.Conn, error)
+	mu            sync.Mutex
+	conn          *rpc.Conn
+	serveStarted  bool
+	shuttingDown  bool
+	serveCancel   context.CancelFunc
+	context       context.Context
+	cancel        context.CancelFunc
+	run           *Run
+	closeRequest  SessionCloseRequest
+	opened        atomic.Bool
+	modelsEnabled atomic.Bool
+	openDone      chan struct{}
+	once          sync.Once
+	closed        chan struct{}
 }
 
 func NewWorker(product WorkerCallbacks) *Worker {
@@ -146,6 +159,10 @@ func (w *Worker) Serve(ctx context.Context) error {
 		return err
 	}
 	w.supportsWake = hello.SupportsMessageRun
+	var catalog *protocol.ModelCatalog
+	if strings.HasPrefix(token, protocol.ModelQueryTokenPrefix) {
+		catalog = workerModelCatalog(ctx, w.product)
+	}
 	fd, err := w.dial(ctx, "unix", endpoint)
 	if err != nil {
 		return err
@@ -174,8 +191,16 @@ func (w *Worker) Serve(ctx context.Context) error {
 	request.SupportsAvailability = strings.HasPrefix(token, protocol.AvailabilityTokenPrefix)
 	request.SupportsPolicy = strings.HasPrefix(token, protocol.PolicyTokenPrefix)
 	request.SupportsUnknownTransfer = request.SupportsTransfer && strings.HasPrefix(token, protocol.UnknownTransferTokenPrefix)
+	request.SupportsModelDiscovery = strings.HasPrefix(token, protocol.ModelDiscoveryTokenPrefix)
+	request.ModelCatalog = catalog
+	if catalog != nil && catalog.State == "available" {
+		if _, frameErr := protocol.RequestBytes(protocol.MaxRequestID, "session.hello", request); frameErr != nil {
+			request.ModelCatalog = &protocol.ModelCatalog{State: "unavailable", Models: []string{}}
+		}
+	}
 	var helloResult protocol.HelloResult
 	if err = w.conn.CallObserved(ctx, "session.hello", request, &helloResult, func() error {
+		w.modelsEnabled.Store(slices.Contains(helloResult.Capabilities, protocol.ModelDiscoveryCapability))
 		if w.transfers != nil {
 			enabled := false
 			for _, capability := range helloResult.Capabilities {
@@ -211,7 +236,32 @@ func (w *Worker) Call(ctx context.Context, method string, params, result any) er
 	if conn == nil {
 		return errNotConnected
 	}
+	if method == protocol.ModelDiscoveryMethod && !w.modelsEnabled.Load() {
+		return ErrModelDiscoveryUnsupported
+	}
 	return conn.Call(ctx, method, params, result)
+}
+
+func workerModelCatalog(ctx context.Context, worker WorkerCallbacks) *protocol.ModelCatalog {
+	source, ok := worker.(WorkerModels)
+	if !ok {
+		return nil
+	}
+	// Leave time for hello and worker cleanup inside the daemon's launch bound.
+	ctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+	defer cancel()
+	models, err := source.Models(ctx)
+	if errors.Is(err, ErrModelDiscoveryUnsupported) {
+		return nil
+	}
+	if models == nil {
+		models = []string{}
+	}
+	value := protocol.ModelCatalog{State: "available", Models: models}
+	if err != nil || ctx.Err() != nil || protocol.ValidateModelCatalog(value) != nil {
+		value = protocol.ModelCatalog{State: "unavailable", Models: []string{}}
+	}
+	return &value
 }
 
 // Shutdown cancels startup or the active transport. Serve owns product cleanup;

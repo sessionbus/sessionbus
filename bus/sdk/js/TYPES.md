@@ -105,8 +105,11 @@ as the current OS user in every product/mode. No native policy/mode mapping or
 permission-scope refusal is applied; real OS I/O failures remain failures. A raw
 `Connection` owner uses `new Transfers()`, registers `handleConnectionRequest`
 before `helloObserved`, supplies an identity-lifetime signal and joins
-`closeConnectionGeneration` on disposal. Custom `transferExecutor` options remain
-available for controlled integrations, without changing the default.
+`closeConnectionGeneration` on disposal. `helloObserved` also negotiates
+`lane-models/1` for that connection. A model query is refused locally until the
+daemon advertises support, and other calls remain usable. Custom
+`transferExecutor` options remain available for controlled integrations, without
+changing the default.
 
 The direct implementation reads a regular file and writes one random exclusive
 0600 sibling temp. JS no-replace publication uses atomic hard-link creation;
@@ -170,3 +173,21 @@ Transfer RPC refusals use `unsupported_transfer` (-32018) or `transfer_failed`
 publication outcome and never authorizes replay. Use the matching fixed daemon,
 kit, peer-common and codex-peer release set; earlier unreleased transfer builds
 do not decode these pairs. Existing error code/data rules remain unchanged.
+
+
+## Lane model discovery
+
+```js
+const catalog = await peer.caller.models({ product: "codex-peer", host: "workstation" });
+if (catalog.state === "available") {
+  console.log(catalog.models);
+}
+```
+
+The same operation is available as `caller.action("models", request)`.
+Workers may supply an optional `models(signal)` callback returning native
+model IDs in selectable order. An empty array is an available empty catalog,
+`undefined` means unsupported, and throwing reports unavailable. The SDK calls
+it only for a catalog probe, with no lane open. Use the abort signal for native
+I/O and cleanup.
+[Protocol reference](https://github.com/sessionbus/sessionbus/blob/main/bus/docs/PROTOCOL.md#lanemodels)

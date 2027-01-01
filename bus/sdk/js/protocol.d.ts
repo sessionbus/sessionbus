@@ -15,7 +15,13 @@ export interface HelloDescription {
   supported_open_fields: string[];
   extra_arguments: ExtraArgument[];
 }
+export interface ModelCatalog {
+  state: 'available' | 'unavailable' | 'unsupported';
+  models: string[];
+}
 export interface WorkerHello extends HelloDescription {
+  supports_model_discovery?: boolean;
+  model_catalog?: ModelCatalog;
   supports_unknown_transfer?: boolean;
   supports_policy?: boolean;
   supports_availability?: boolean;
@@ -178,6 +184,11 @@ export interface LaneDescribeRequest {
   host?: string;
 }
 export type LaneDescribeResult = HelloDescription;
+export type LaneModelsRequest = LaneDescribeRequest;
+export interface LaneModelsResult extends ModelCatalog {
+  product: string;
+  host: string;
+}
 export interface LaneSpawnRequest {
   persistent?: boolean;
   auto_close_ms?: number /* int64 */;

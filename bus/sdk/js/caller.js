@@ -2,8 +2,8 @@
 
 "use strict";
 
-const ACTIONS = Object.freeze(["list", "send", "spawn", "describe", "trace", "run", "start", "wait", "status", "interrupt", "close", "forget", "ack", "transfer.offer", "transfer.request", "transfer.accept", "transfer.cancel", "transfer.status"]);
-const ACTION_METHODS = Object.freeze({ list: "session.list", send: "message.send", spawn: "lane.spawn", describe: "lane.describe", trace: "trace.configure", run: "turn.run", start: "turn.start", status: "turn.status", wait: "turn.wait", interrupt: "turn.interrupt", close: "session.close", forget: "session.close" });
+const ACTIONS = Object.freeze(["list", "send", "spawn", "describe", "models", "trace", "run", "start", "wait", "status", "interrupt", "close", "forget", "ack", "transfer.offer", "transfer.request", "transfer.accept", "transfer.cancel", "transfer.status"]);
+const ACTION_METHODS = Object.freeze({ list: "session.list", send: "message.send", spawn: "lane.spawn", describe: "lane.describe", models: "lane.models", trace: "trace.configure", run: "turn.run", start: "turn.start", status: "turn.status", wait: "turn.wait", interrupt: "turn.interrupt", close: "session.close", forget: "session.close" });
 
 // Run references and results belong to the resident worker, not this caller.
 class Caller {
@@ -26,6 +26,12 @@ class Caller {
    * @returns {Promise<import("./protocol").LaneDescribeResult>}
    */
   describe(request, cancel) { return this.connection.call("lane.describe", request, cancel); }
+  /**
+   * @param {import("./protocol").LaneModelsRequest} request
+   * @param {AbortSignal} [cancel]
+   * @returns {Promise<import("./protocol").LaneModelsResult>}
+   */
+  models(request, cancel) { return this.connection.call("lane.models", request, cancel); }
   /**
    * @param {import("./protocol").LaneSpawnRequest} request
    * @param {AbortSignal} [cancel]

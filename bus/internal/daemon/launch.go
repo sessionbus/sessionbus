@@ -13,6 +13,14 @@ import (
 
 const spawnTransactionTimeout = 60 * time.Second
 
+type launchPurpose uint8
+
+const (
+	openLane launchPurpose = iota
+	describeLane
+	queryModels
+)
+
 type launch struct {
 	parent   *ownership
 	input    *protocol.LaneSpawnRequest
@@ -24,7 +32,7 @@ type launch struct {
 	claimed  chan struct{}
 	timer    *time.Timer
 	reply    chan answer
-	describe bool
+	purpose  launchPurpose
 	fresh    bool
 }
 
@@ -37,9 +45,21 @@ type processEvent struct {
 
 type spawnTimeout struct{ launch *launch }
 
-func newLaunch(product string, describe, fresh bool) *launch {
-	return &launch{token: protocol.UnknownTransferTokenPrefix + randomID("token"), product: product, claimed: make(chan struct{}, 1), timer: time.NewTimer(spawnTransactionTimeout),
-		reply: make(chan answer, 1), describe: describe, fresh: fresh}
+func newLaunch(product string, purpose launchPurpose, fresh bool) *launch {
+	prefix := protocol.ModelDiscoveryTokenPrefix
+	if purpose == queryModels {
+		prefix = protocol.ModelQueryTokenPrefix
+	}
+	return &launch{token: prefix + randomID("token"), product: product, claimed: make(chan struct{}, 1), timer: time.NewTimer(spawnTransactionTimeout),
+		reply: make(chan answer, 1), purpose: purpose, fresh: fresh}
+}
+
+// A catalog query never returns native diagnostics to a remote caller.
+func (start *launch) failure(child *structuredprocess.Process, message string) protocol.SpawnFailedData {
+	if start.purpose == queryModels {
+		return failure(nil, "model discovery worker failed")
+	}
+	return failure(child, message)
 }
 
 func (d *Daemon) startProduct(start *launch) {
@@ -55,7 +75,7 @@ func (d *Daemon) startProduct(start *launch) {
 		environment := structuredprocess.Environment(os.Environ(), map[string]string{"SESSIONBUS_LAUNCH_TOKEN": start.token, "SESSIONBUS_SOCKET": d.config.SocketPath})
 		child, err := structuredprocess.Start(path, environment)
 		if err != nil {
-			if !d.finishUnclaimed(start, nil, answer{code: protocol.SpawnFailed, data: failure(nil, err.Error())}) {
+			if !d.finishUnclaimed(start, nil, answer{code: protocol.SpawnFailed, data: start.failure(nil, err.Error())}) {
 				start.owner.inbox <- processEvent{launch: start, err: err, exited: true}
 			}
 			return
@@ -64,7 +84,7 @@ func (d *Daemon) startProduct(start *launch) {
 		case <-start.claimed:
 			d.finishClaimed(start, child, false)
 		case <-child.Done():
-			if !d.finishUnclaimed(start, child, answer{code: protocol.SpawnFailed, data: failure(child, "worker exited before hello")}) {
+			if !d.finishUnclaimed(start, child, answer{code: protocol.SpawnFailed, data: start.failure(child, "worker exited before hello")}) {
 				d.finishClaimed(start, child, false)
 			}
 		case <-start.timer.C:

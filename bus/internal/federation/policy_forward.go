@@ -30,7 +30,7 @@ func (s *hubState) preparePolicyForward(ctx context.Context, inbox chan<- regist
 	if !tracked && !retainedForget {
 		return result
 	}
-	if !restricted && !retainedForget && value.Request.Method != "lane.spawn" && value.Request.Method != "lane.describe" {
+	if !restricted && !retainedForget && value.Request.Method != "lane.spawn" && value.Request.Method != "lane.describe" && value.Request.Method != protocol.ModelDiscoveryMethod {
 		return result
 	}
 	params, err := protocol.DecodeParams(value.Request.Method, value.Request.Params)

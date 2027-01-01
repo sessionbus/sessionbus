@@ -41,6 +41,7 @@ var methodCodecs = map[string]methodCodec{
 	"message.send":       {"MessageSendRequest", "MessageSendResult", newValue[MessageSendRequest], newValue[MessageSendResult], true, false},
 	"message.deliver":    {"MessageDeliverRequest", "MessageDeliverResult", newValue[DeliveryRequest], newValue[DeliveryReceipt], false, true},
 	"lane.describe":      {"LaneDescribeRequest", "LaneDescribeResult", newValue[LaneDescribeRequest], newValue[LaneDescribeResult], true, false},
+	ModelDiscoveryMethod: {"LaneDescribeRequest", "LaneModelsResult", newValue[LaneDescribeRequest], newValue[LaneModelsResult], true, false},
 	"lane.spawn":         {"LaneSpawnRequest", "LaneSpawnResult", newValue[LaneSpawnRequest], newValue[LaneSpawnResult], true, false},
 	"trace.configure":    {"TraceConfigureRequest", "TraceConfigureResult", newValue[TraceConfigureRequest], newValue[TraceConfigureResult], true, false},
 	"session.open":       {"SessionOpenRequest", "SessionOpenResult", newValue[OpenRequest], newValue[OpenResult], false, true},
@@ -184,7 +185,7 @@ var errorMessages = map[int]string{InvalidFrame: "invalid_frame", InvalidHello: 
 type schemaNode map[string]any
 
 var schemaDefinitions = loadSchema()
-var schemaKeywords = map[string]bool{"$ref": true, "const": true, "enum": true, "type": true, "required": true, "additionalProperties": true, "minProperties": true, "properties": true, "items": true, "uniqueItems": true, "minLength": true, "maxLength": true, "pattern": true, "minimum": true, "maximum": true, "exclusiveMinimum": true, "allOf": true, "if": true, "then": true, "else": true, "not": true}
+var schemaKeywords = map[string]bool{"$ref": true, "const": true, "enum": true, "type": true, "required": true, "additionalProperties": true, "minProperties": true, "maxItems": true, "properties": true, "items": true, "uniqueItems": true, "minLength": true, "maxLength": true, "pattern": true, "minimum": true, "maximum": true, "exclusiveMinimum": true, "allOf": true, "if": true, "then": true, "else": true, "not": true}
 
 func loadSchema() map[string]any {
 	var root map[string]any
@@ -258,6 +259,12 @@ func validateDefinition(name string, raw []byte) error {
 	}
 	if issue := schemaIssue(node(definition), value, "", ""); issue != "" {
 		return fmt.Errorf("%s: %s", name, issue)
+	}
+	switch name {
+	case "LaneModelIDs", "ModelCatalog", "LaneModelsResult", "SessionHelloRequest":
+		if !modelSelectorEscapesValid(name, raw) {
+			return fmt.Errorf("%s: model selectors must contain valid Unicode", name)
+		}
 	}
 	return nil
 }
@@ -336,6 +343,9 @@ func schemaIssue(rule schemaNode, value any, path, with string) string {
 		}
 	}
 	if list, ok := value.([]any); ok {
+		if maximum, ok := rule["maxItems"].(float64); ok && float64(len(list)) > maximum {
+			return fmt.Sprintf("%s must contain at most %g items", location(path), maximum)
+		}
 		if item, ok := rule["items"]; ok {
 			for index, child := range list {
 				if issue := schemaIssue(node(item), child, fmt.Sprintf("%s[%d]", path, index), with); issue != "" {
@@ -443,6 +453,19 @@ func stringsOf(value any) []string {
 }
 
 // ValidateTurnResult validates a native terminal independently of caller methods.
+func ValidateModelCatalog(value ModelCatalog) error {
+	for _, id := range value.Models {
+		if !utf8.ValidString(id) {
+			return errInvalid
+		}
+	}
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return validateDefinition("ModelCatalog", raw)
+}
+
 func ValidateTurnResult(value TurnResult) error {
 	raw, err := json.Marshal(value)
 	if err != nil {

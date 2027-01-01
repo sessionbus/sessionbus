@@ -18,17 +18,19 @@ const closeBound = 10 * time.Second
 // failures built with failure() are never merged again.
 type workerSpawnFailed protocol.SpawnFailedData
 
-func (s *session) startLane(start *launch, helloFrame protocol.Frame, hello protocol.HelloDescription) {
+func (s *session) startLane(start *launch, helloFrame protocol.Frame, hello *protocol.WorkerHello) {
 	s.launch, s.identity, s.owned = start, start.entry, 1
 	unsupportedField := unsupported(start.entry.row.Open, hello.SupportedOpenFields)
-	if !start.describe && !hello.SupportsMessageRun {
+	if start.purpose == openLane && !hello.SupportsMessageRun {
 		unsupportedField = "supports_message_run"
 	}
-	if start.describe || unsupportedField != "" {
+	if start.purpose != openLane || unsupportedField != "" {
 		body, _ := protocol.ResultBytes(helloFrame.ID, helloFrame.Method, struct{}{})
 		s.wire.Finish(body, supersedeWriteBound)
-		result := answer{value: &hello}
-		if unsupportedField != "" {
+		result := answer{value: &hello.HelloDescription}
+		if start.purpose == queryModels {
+			result.value = laneModelsResult(start.product, s.daemon.host, hello.ModelCatalog)
+		} else if unsupportedField != "" {
 			result = answer{code: protocol.UnsupportedOpen}
 		}
 		s.launchResult, s.stopping = &result, true
@@ -44,8 +46,24 @@ func (s *session) startLane(start *launch, helloFrame protocol.Frame, hello prot
 	if s.supportsPolicy {
 		result.Capabilities = append(result.Capabilities, protocol.PolicyCapability)
 	}
+	if hello.SupportsModelDiscovery {
+		result.Capabilities = append(result.Capabilities, protocol.ModelDiscoveryCapability)
+	}
 	s.result(helloFrame, result)
 	s.beginOpen()
+}
+
+func laneModelsResult(product, host string, catalog *protocol.ModelCatalog) protocol.LaneModelsResult {
+	result := protocol.LaneModelsResult{Product: product, Host: host,
+		ModelCatalog: protocol.ModelCatalog{State: "unsupported", Models: []string{}}}
+	if catalog != nil {
+		result.ModelCatalog = *catalog
+	}
+	// Reserve the full reply frame, including the widest possible ID on any hop.
+	if _, err := protocol.ResultBytes(protocol.MaxRequestID, protocol.ModelDiscoveryMethod, result); err != nil {
+		result.ModelCatalog = protocol.ModelCatalog{State: "unavailable", Models: []string{}}
+	}
+	return result
 }
 
 func (s *session) beginOpen() {
@@ -213,7 +231,7 @@ func (s *session) handleProcess(event processEvent) {
 		s.closeTimer = time.NewTimer(closeBound)
 	}
 	if event.err != nil && s.launchResult == nil && !s.committed {
-		s.abortLaunch(answer{code: protocol.SpawnFailed, data: failure(nil, event.err.Error())})
+		s.abortLaunch(answer{code: protocol.SpawnFailed, data: s.launch.failure(nil, event.err.Error())})
 	}
 }
 

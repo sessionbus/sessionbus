@@ -65,7 +65,7 @@ func TestConnectedDirectoryInvariantAcrossAttachmentTransitions(t *testing.T) {
 		t.Fatal("stale owner erased replacement")
 	}
 
-	start := newLaunch("worker", false, true)
+	start := newLaunch("worker", openLane, true)
 	start.parent = parent.lifetime
 	defer start.timer.Stop()
 	lane, code := d.reserveFresh(row{Name: "parent/lane@local", Product: "worker", Groups: []string{"team", "own"}, Policy: &protocol.LanePolicy{Persistent: true}}, start)
@@ -96,7 +96,7 @@ func TestConnectedDirectoryInvariantAcrossAttachmentTransitions(t *testing.T) {
 	assertConnectedInvariant(t, d)
 
 	for _, commit := range []bool{false, true} {
-		resume := newLaunch("worker", false, false)
+		resume := newLaunch("worker", openLane, false)
 		resume.parent = parent.lifetime
 		resume.input = &protocol.LaneSpawnRequest{ResumeSessionID: lane.row.SessionID}
 		defer resume.timer.Stop()

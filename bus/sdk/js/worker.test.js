@@ -157,7 +157,7 @@ test("peer replace settles old runs and reconnects with the new identity", async
   await assert.rejects(peer.call("session.list", {}), /not connected/);
   const update = { name: "retitled", info: { revision: 2 } }; await assert.rejects(peer.rehello(undefined, update.name, update.info), /not connected/); update.info.revision = 9;
   await first.daemon.result(replacement, {});
-  const corrective = await first.next(); assert.deepEqual(corrective.params, { protocol: 1, product: "native-product", session_id: "new", name: "retitled", groups: ["new"], info: { revision: 2, sessionbus_transfer: 1, sessionbus_unknown_transfer: 1, sessionbus_availability: 1, sessionbus_policy: 1 } });
+  const corrective = await first.next(); assert.deepEqual(corrective.params, { protocol: 1, product: "native-product", session_id: "new", name: "retitled", groups: ["new"], info: { revision: 2, sessionbus_transfer: 1, sessionbus_unknown_transfer: 1, sessionbus_availability: 1, sessionbus_policy: 1, sessionbus_lane_models: 1 } });
   await first.daemon.result(corrective, {}); await replaced;
   first.daemon.close(); await scheduledReady.promise; scheduled.shift()();
   const reconnect = await second.next(); assert.deepEqual(reconnect.params, corrective.params); await second.daemon.result(reconnect, {}); await peer.ready;
@@ -382,7 +382,7 @@ async function peerLifetime() {
   await peer.ready; assert.deepEqual(env, {}); identity.groups.push("mutated"); identity.info.changed = true;
   connections[0].close(); await scheduledReady.promise; await assert.rejects(peer.call("session.list", {}), /not connected/); assert.equal(scheduled[0].milliseconds, 2000);
   const offline = { name: "offline title", info: { phase: "stored" } }; await assert.rejects(peer.rehello(undefined, offline.name, offline.info), /not connected/); offline.info.phase = "mutated";
-  scheduledReady = deferred(); scheduled.shift().call(); await peer.ready; assert.equal(currentIdentity.name, "offline title"); assert.deepEqual(currentIdentity.groups, ["shared"]); assert.deepEqual(currentIdentity.info, { phase: "stored", sessionbus_transfer: 1, sessionbus_unknown_transfer: 1, sessionbus_availability: 1, sessionbus_policy: 1 });
+  scheduledReady = deferred(); scheduled.shift().call(); await peer.ready; assert.equal(currentIdentity.name, "offline title"); assert.deepEqual(currentIdentity.groups, ["shared"]); assert.deepEqual(currentIdentity.info, { phase: "stored", sessionbus_transfer: 1, sessionbus_unknown_transfer: 1, sessionbus_availability: 1, sessionbus_policy: 1, sessionbus_lane_models: 1 });
   const beforeInvalid = structuredClone(peer.identity);
   for (const invalid of [{ name: "", info: {} }, { name: "changed", info: [] }]) await assert.rejects(peer.rehello(undefined, invalid.name, invalid.info), /invalid rehello identity/);
   assert.deepEqual(peer.identity, beforeInvalid);
@@ -390,7 +390,7 @@ async function peerLifetime() {
   const renamed = { name: "renamed", info: {} }; await peer.rehello(undefined, renamed.name, renamed.info); assert.equal(currentIdentity.name, "renamed"); renamed.info.changed = true;
   holdHello = deferred(); const crossed = peer.rehello(undefined, "crossed title", { phase: "new" }); await holdHello.promise; connections[1].close(); holdHello = null;
   await assert.rejects(crossed, /not connected/); await scheduledReady.promise; scheduledReady = deferred(); scheduled.shift().call(); await peer.ready;
-  assert.equal(currentIdentity.name, "crossed title"); assert.deepEqual(currentIdentity.info, { phase: "new", sessionbus_transfer: 1, sessionbus_unknown_transfer: 1, sessionbus_availability: 1, sessionbus_policy: 1 });
+  assert.equal(currentIdentity.name, "crossed title"); assert.deepEqual(currentIdentity.info, { phase: "new", sessionbus_transfer: 1, sessionbus_unknown_transfer: 1, sessionbus_availability: 1, sessionbus_policy: 1, sessionbus_lane_models: 1 });
   const beforeTerminal = structuredClone(peer.identity);
   // The daemon sends this as its final frame and does not wait for an ACK;
   // immediate client closure may end the fixture's best-effort reply first.
@@ -467,4 +467,69 @@ test("worker joins in-flight Open and exactly one successful Close after EOF", a
     product.closeEnd.resolve(); await serving; await opening;
     assert.equal(product.calls[5], fails ? 0 : 1);
   });
+});
+
+test("model discovery is an opt-in rowless worker hello", async (t) => {
+  const prefix = "sbt1:av1:fp1:ut1:lm1:";
+  for (const [description, token, callback, catalog, version] of [
+    ["ordinary worker", prefix + "token", () => assert.fail("ordinary hello discovered models"), undefined],
+    ["legacy daemon", "legacy-token", () => assert.fail("legacy hello discovered models"), undefined],
+    ["available", prefix + "query:token", () => ["provider/canonical"], { state: "available", models: ["provider/canonical"] }],
+    ["empty", prefix + "query:token", () => [], { state: "available", models: [] }],
+    ["unsupported", prefix + "query:token", () => undefined, undefined],
+    ["bad catalog", prefix + "query:token", () => ["provider/canonical", "provider/canonical"], { state: "unavailable", models: [] }],
+    ["native failure", prefix + "query:token", () => { throw new Error("private diagnostic"); }, { state: "unavailable", models: [] }],
+    ["catalog exceeds the hello frame", prefix + "query:token",
+      () => ["a".repeat(192), "b".repeat(192), "c".repeat(192)],
+      { state: "unavailable", models: [] }, "v".repeat((1 << 20) - 512)],
+  ]) {
+    await t.test(description, async () => {
+      const [workerSocket, daemonSocket] = pair();
+      const received = deferred();
+      const daemon = new Connection(daemonSocket, false, (request) => {
+        received.resolve(request);
+      });
+      const worker = new Worker({
+        hello: () => ({ product: "fixture-worker", supported_open_fields: [], extra_arguments: [], version }),
+        models: callback,
+        open: () => assert.fail("model query opened a session"),
+      }, { SESSIONBUS_SOCKET: "/fixture/socket", SESSIONBUS_LAUNCH_TOKEN: token }, { connect: () => workerSocket });
+      const serving = worker.serve().catch(error => error);
+      try {
+        const hello = await Promise.race([received.promise, serving.then(error => { throw error; })]);
+        assert.equal(hello.method, "session.hello");
+        assert.deepEqual(hello.params.model_catalog, catalog);
+        assert.equal(hello.params.supports_model_discovery, token.startsWith(prefix) ? true : undefined);
+        assert.equal(JSON.stringify(hello.params).includes("private diagnostic"), false);
+        await daemon.result(hello, {});
+        await assert.rejects(worker.call("lane.models", { product: "fixture-worker" }), /model discovery unsupported/);
+      } finally {
+        daemon.close();
+        await serving;
+      }
+    });
+  }
+});
+
+test("shutdown during a native catalog probe never dials the daemon", async () => {
+  const started = deferred(), release = deferred();
+  let dialed = false;
+  const worker = new Worker({
+    hello: () => ({ product: "fixture-worker", supported_open_fields: [], extra_arguments: [] }),
+    models(signal) {
+      started.resolve(signal);
+      return release.promise;
+    },
+  }, { SESSIONBUS_SOCKET: "/fixture/socket", SESSIONBUS_LAUNCH_TOKEN: "sbt1:av1:fp1:ut1:lm1:query:token" },
+  { connect() { dialed = true; throw new Error("unexpected catalog hello"); } });
+  const serving = worker.serve().catch(error => error);
+  const signal = await started.promise;
+  worker.shutdown();
+  const aborted = signal.aborted;
+  release.resolve(["provider/model"]);
+  const error = await serving;
+  assert.equal(aborted, true);
+  assert.equal(dialed, false);
+  assert.equal(error.name, "AbortError");
+  await worker.closed;
 });

@@ -18,6 +18,7 @@ const METHODS = Object.freeze({
   "session.hello": ["SessionHelloRequest", "SessionHelloResult", "client"], "session.superseded": ["SessionSupersededRequest", "SessionSupersededResult", "daemon"],
   "session.list": ["SessionListRequest", "SessionListResult", "client"], "message.send": ["MessageSendRequest", "MessageSendResult", "client"],
   "message.deliver": ["MessageDeliverRequest", "MessageDeliverResult", "daemon"], "lane.describe": ["LaneDescribeRequest", "LaneDescribeResult", "client"],
+  "lane.models": ["LaneDescribeRequest", "LaneModelsResult", "client"],
   "lane.spawn": ["LaneSpawnRequest", "LaneSpawnResult", "client"], "trace.configure": ["TraceConfigureRequest", "TraceConfigureResult", "client"], "session.open": ["SessionOpenRequest", "SessionOpenResult", "daemon"],
   "turn.run": ["TurnRunRequest", "RunStatus", "client"],
   "turn.start": ["TurnRunRequest", "RunRef", "client"], "turn.execute": ["ExecuteRequest", "RunRef", "daemon"],
@@ -30,6 +31,18 @@ const MESSAGES = Object.freeze({
 const { encode, validate } = require("./schema.js");
 const { transferValueValid, transferFrameFits } = require("./transfer-protocol.js");
 const MAX_WRITES = 256, MAX_WRITE_BYTES = 32 * (1 << 20);
+const MODEL_DISCOVERY_CAPABILITY = "lane-models/1";
+const rawModelDiscovery = new WeakMap();
+
+// Raw owners using Transfers.helloObserved opt in before the first hello.
+// A rehello keeps the last acknowledged capability until its response arrives.
+function requireModelDiscoveryHello(connection) {
+  if (!rawModelDiscovery.has(connection)) rawModelDiscovery.set(connection, false);
+}
+
+function setModelDiscovery(connection, enabled) {
+  rawModelDiscovery.set(connection, enabled);
+}
 
 class ProtocolError extends Error {
   constructor(value) { super(value.message); this.code = value.code; this.data = value.data; }
@@ -56,6 +69,7 @@ class Connection {
   async call(method, params, signal, observed) {
     if(!transferValueValid(method,params))throw new Error("invalid transfer value");
     const spec=METHODS[method];if(!spec)throw new Error("invalid method");if(signal?.aborted)throw signal.reason||new Error("aborted");if(this.signal.aborted)throw this.signal.reason;
+    if (method === "lane.models" && rawModelDiscovery.get(this) === false) throw new Error("lane model discovery unsupported");
     const bulk=method==="transfer.chunk";
     if(bulk?this.bulkPending>=4:this.normalPending>=256)throw new ProtocolError({code:-32003,message:"busy"});
     const snapshot=JSON.parse(encode(spec[0],params));
@@ -108,6 +122,13 @@ class Connection {
       job.dispatched=true;
       let body;
       try{
+        if (job.pending && job.frame.method === "lane.models" && rawModelDiscovery.get(this) === false) {
+          // No request ID was assigned, so there is no response to drain.
+          this._dropPending(job.pending);
+          const error = job.pending.drain ? undefined : new Error("lane model discovery unsupported");
+          job.complete(error, false);
+          continue;
+        }
         if(job.pending){if(this.next>=Number.MAX_SAFE_INTEGER)throw new Error("request id space exhausted");job.pending.id=++this.next;job.frame.id=job.pending.id;this.pending.set(job.pending.id,job.pending);}
         body=JSON.stringify(job.frame)+"\n";
         if(Buffer.byteLength(body)>job.bound)throw new Error("frame reservation exceeded");
@@ -149,4 +170,4 @@ class Connection {
 
 function exact(value, keys) { return value && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key)); }
 
-module.exports = { Connection, METHODS, ProtocolError };
+module.exports = { Connection, METHODS, ProtocolError, MODEL_DISCOVERY_CAPABILITY, requireModelDiscoveryHello, setModelDiscovery };

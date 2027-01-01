@@ -306,6 +306,7 @@ func TestPolicyActualBothLaneDirectionsGateFreshResumeAndDescribe(t *testing.T) 
 				policyTestRequest(t, "lane.spawn", protocol.LaneSpawnRequest{Host: test.destination, Product: "fixture-worker", Name: "child", Open: &protocol.OpenOptions{}}),
 				policyTestRequest(t, "lane.spawn", protocol.LaneSpawnRequest{ResumeSessionID: "child@" + test.destination}),
 				policyTestRequest(t, "lane.describe", protocol.LaneDescribeRequest{Host: test.destination, Product: "fixture-worker"}),
+				policyTestRequest(t, protocol.ModelDiscoveryMethod, protocol.LaneDescribeRequest{Host: test.destination, Product: "fixture-worker"}),
 			}
 			for _, request := range requests {
 				if reply := policyTestForward(t, origin, caller, request); reply.Error == nil || reply.Error.Code == protocol.ForwardLost {

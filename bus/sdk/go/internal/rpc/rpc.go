@@ -15,6 +15,8 @@ import (
 
 var ErrClosed = errors.New("sessionbus connection closed")
 
+var ErrModelDiscoveryUnsupported = errors.New("lane model discovery unsupported")
+
 type Request struct {
 	release func()
 	once    sync.Once
@@ -49,6 +51,7 @@ type Conn struct {
 	closed                 bool
 	next, last             int64
 	pending                map[int64]*pending
+	modelDiscovery         *bool
 }
 
 func New(fd net.Conn, client bool, handler func(context.Context, *Request)) *Conn {
@@ -61,6 +64,28 @@ func New(fd net.Conn, client bool, handler func(context.Context, *Request)) *Con
 
 func (c *Conn) Done() <-chan struct{}    { return c.ctx.Done() }
 func (c *Conn) Context() context.Context { return c.ctx }
+
+// RequireModelDiscoveryHello enables capability checks for the SDK's raw hello
+// helper. Rehello leaves the previous acknowledgment in effect until a reply.
+func (c *Conn) RequireModelDiscoveryHello() {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	if c.modelDiscovery == nil {
+		disabled := false
+		c.modelDiscovery = &disabled
+	}
+}
+
+// SetModelDiscovery records the capability observed on this connection only.
+func (c *Conn) SetModelDiscovery(enabled bool) {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+	c.modelDiscovery = &enabled
+}
+
+func (c *Conn) modelDiscoveryAllowedLocked(method string) bool {
+	return method != protocol.ModelDiscoveryMethod || c.modelDiscovery == nil || *c.modelDiscovery
+}
 
 func (c *Conn) Call(ctx context.Context, method string, params, result any) error {
 	return c.call(ctx, method, params, result, nil)
@@ -106,6 +131,8 @@ func (c *Conn) begin(method string, params, result any, seen func() error) *pend
 	c.stateMu.Lock()
 	if c.closed {
 		err = ErrClosed
+	} else if !c.modelDiscoveryAllowedLocked(method) {
+		err = ErrModelDiscoveryUnsupported
 	} else if p.bulk && c.bulkCount >= 4 || !p.bulk && c.normalCount >= protocol.MaxOperations {
 		err = &protocol.RPCError{Code: protocol.Busy, Message: "busy"}
 	} else {
@@ -137,6 +164,10 @@ func (c *Conn) begin(method string, params, result any, seen func() error) *pend
 		if c.closed {
 			c.stateMu.Unlock()
 			return nil, ErrClosed
+		}
+		if !c.modelDiscoveryAllowedLocked(method) {
+			c.stateMu.Unlock()
+			return nil, ErrModelDiscoveryUnsupported
 		}
 		if c.next == protocol.MaxRequestID {
 			c.stateMu.Unlock()

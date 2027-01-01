@@ -3,6 +3,7 @@
 
 const { createHash } = require("node:crypto");
 const { basename } = require("node:path");
+const { MODEL_DISCOVERY_CAPABILITY, requireModelDiscoveryHello, setModelDiscovery } = require("./connection.js");
 const { CAPABILITY, UNKNOWN_INFO_KEY, CHUNK_BYTES, CREDIT_BYTES, MAX_PENDING, MAX_ACTIVE, MAX_BYTES } = require("./transfer-protocol.js");
 const { validate } = require("./schema.js");
 const { FilesystemTransferExecutor } = require("./transfer-filesystem.js");
@@ -71,14 +72,17 @@ class Transfers {
     return g;
   }
   async helloObserved(wire, identity, generationSignal, signal, seen) {
-    const hello = { protocol: 1, ...identity, info: { ...identity.info, sessionbus_transfer: 1, [UNKNOWN_INFO_KEY]: 1, sessionbus_availability: 1, sessionbus_policy: 1 } };
+    const hello = { protocol: 1, ...identity, info: { ...identity.info, sessionbus_transfer: 1, [UNKNOWN_INFO_KEY]: 1, sessionbus_availability: 1, sessionbus_policy: 1, sessionbus_lane_models: 1 } };
+    requireModelDiscoveryHello(wire);
     return wire.call("session.hello", hello, signal, result => {
       if (generationSignal?.aborted) throw generationSignal.reason || new Error("aborted");
       const enabled = result.capabilities?.includes(CAPABILITY) === true;
       const attached = this.attach(wire, generationSignal, enabled);
       if (enabled && (!attached || attached.controller.signal.aborted)) throw unsupported();
+      setModelDiscovery(wire, result.capabilities?.includes(MODEL_DISCOVERY_CAPABILITY) === true);
       try { seen?.(); }
       catch (error) {
+        setModelDiscovery(wire, false);
         if (attached) {
           if (this.current === attached) this.current = null;
           attached.controller.abort(error);

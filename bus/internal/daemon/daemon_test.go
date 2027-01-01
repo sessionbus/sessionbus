@@ -68,6 +68,10 @@ func TestMain(m *testing.M) {
 		_ = worker.Serve(context.Background())
 		os.Exit(0)
 	}
+	if strings.HasPrefix(name, "model-worker") {
+		_ = sessionkit.NewWorker(&modelFixture{fixtureProduct{product: name}}).Serve(context.Background())
+		os.Exit(0)
+	}
 	if strings.HasPrefix(name, "mutual-worker") {
 		product := &mutualSendProduct{fixtureProduct: fixtureProduct{product: name}}
 		product.worker = sessionkit.NewWorker(product)
@@ -974,7 +978,7 @@ func TestSpawnDecisionAndExitDuringOpen(t *testing.T) {
 	directory := t.TempDir()
 	d := &Daemon{host: "local", table: &table{path: filepath.Join(directory, "sessions")}, shutdown: make(chan struct{})}
 	d.directory = newDirectory(d, nil)
-	start := newLaunch("worker", false, true)
+	start := newLaunch("worker", openLane, true)
 	start.parent = &ownership{id: "parent@local", token: "fixture"}
 	item, code := d.directory.reserveFresh(row{Product: "worker", Name: "parent/child@local", Groups: []string{"parent", "child"}}, start)
 	if code != 0 {
