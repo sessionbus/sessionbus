@@ -187,4 +187,4 @@ model IDs in selectable order. An empty array is an available empty catalog,
 `undefined` means unsupported, and throwing reports unavailable. The SDK calls
 it only for a catalog probe, with no lane open. Use the abort signal for native
 I/O and cleanup.
-[Protocol reference](../../docs/PROTOCOL.md#lanemodels)
+[Protocol reference](https://github.com/sessionbus/sessionbus/blob/main/bus/docs/PROTOCOL.md#lanemodels)
