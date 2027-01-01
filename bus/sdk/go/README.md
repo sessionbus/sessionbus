@@ -16,6 +16,10 @@ pass it unchanged as `OpenOptions.Model` on the same host. Omitting `Host`
 uses the caller's local daemon. Tool adapters can use the equivalent
 `Caller.Action(ctx, "models", arguments)` operation.
 
+Raw owners using `Transfers.HelloObserved` negotiate model discovery on their
+own connection before publishing it. Without the capability, a model query
+returns `ErrModelDiscoveryUnsupported` and other calls remain available.
+
 Implement the optional `WorkerModels` interface to supply the native
 catalog. Return an empty slice or nil with no error for an available empty
 catalog. Use `ErrModelDiscoveryUnsupported` when the native build has no

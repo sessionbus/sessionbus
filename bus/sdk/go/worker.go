@@ -35,8 +35,9 @@ type WorkerModels interface {
 	Models(context.Context) ([]string, error)
 }
 
-// ErrModelDiscoveryUnsupported reports that the native build has no model catalog.
-var ErrModelDiscoveryUnsupported = errors.New("lane model discovery unsupported")
+// ErrModelDiscoveryUnsupported reports that the connection or native build
+// does not support model discovery.
+var ErrModelDiscoveryUnsupported = rpc.ErrModelDiscoveryUnsupported
 
 // RunInput is exactly one caller input or an idle delivery seed.
 type RunInput struct {
